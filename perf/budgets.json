@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "corpora": {
+    "fixture": "Empty temporary XWING_HOME. Embedded production templates with real dashboard reads. Health returns fixed PID 1. Measured by TestDashboardFixturePerformanceBudget in three fresh test processes, 25 requests per route per boot."
+  },
+  "ceilings": {
+    "server_p95_ms": 100,
+    "cold_ms": 1000,
+    "lcp_ms": 500,
+    "inp_ms": 500,
+    "tbt_ms": 200,
+    "page_bytes": 512000,
+    "response_bytes": 512000,
+    "frame_p95_ms": 20
+  },
+  "tolerances": {
+    "timing_pct": 0.3,
+    "timing_floor_ms": 15,
+    "bytes_pct": 0.1
+  },
+  "routes": [
+    {
+      "path": "/",
+      "kind": "page",
+      "baselines": {
+        "fixture": {
+          "cold_ms": 0.871995,
+          "server_p95_ms": 0.862795,
+          "response_bytes": 57546
+        }
+      }
+    },
+    {
+      "path": "/docs",
+      "kind": "page",
+      "baselines": {
+        "fixture": {
+          "cold_ms": 0.1182,
+          "server_p95_ms": 0.082599,
+          "response_bytes": 6679
+        }
+      }
+    },
+    {
+      "path": "/_xwing/health",
+      "kind": "api",
+      "baselines": {
+        "fixture": {
+          "cold_ms": 0.0028,
+          "server_p95_ms": 0.0016,
+          "response_bytes": 10
+        }
+      }
+    },
+    {
+      "path": "/metrics",
+      "kind": "api",
+      "baselines": {
+        "fixture": {
+          "cold_ms": 0.0543,
+          "server_p95_ms": 0.0211,
+          "response_bytes": 428
+        }
+      }
+    },
+    {
+      "path": "/actions",
+      "kind": "api",
+      "exempt": "Latency depends on declared repository commands and Git operations. An automated mutation probe would alter user state or measure rejection rather than the work."
+    },
+    {
+      "path": "/jobs/{id}",
+      "kind": "api",
+      "exempt": "A meaningful response requires a submitted mutation. The empty read-only fixture has no jobs, so a probe would measure a missing-job rejection."
+    },
+    {
+      "path": "/delete-preview",
+      "kind": "api",
+      "exempt": "The default fixture has no selected workspace. Preview containment and local-work inspection are exercised against real disposable workspaces in deletion tests."
+    },
+    {
+      "path": "/gc-preview",
+      "kind": "api",
+      "exempt": "Latency scales with environment count and Git inspection of due environments. The empty fixture has none, and dashboard lifecycle tests exercise the preview against disposable environments."
+    }
+  ]
+}

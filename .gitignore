@@ -1,0 +1,48 @@
+# Go
+# Compiled binaries dropped in bin/ are build output; the checked-in gate
+# scripts (bin/*.sh) are source and must stay tracked. Ignore bin/'s contents
+# rather than bin/ itself: git cannot re-include a file whose parent directory
+# is excluded, so `/bin/` plus a negation would silently keep ignoring them.
+/bin/*
+!/bin/*.sh
+/dist/
+/xwing
+*.test
+*.out
+coverage.*
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Local iteration scratch
+.Codex-scratch/
+.claude-scratch/
+.local/
+tmp/
+
+# golangci-lint caches that GOLANGCI_LINT_CACHE points inside a worktree;
+# ignoring them lets `xwing env maintain` remove them.
+.lintcache/
+.golangci-cache/
+
+# sparkwing's cached compiled pipeline binary (regenerated on run)
+/.sparkwing/sparkwing-pipeline
+/.sparkwing/cache/
+
+# xwing runtime artifacts (if any user tests xwing-on-xwing in-repo)
+.xwing/
+process-compose.yaml.generated
+docker-compose.yaml.generated
+
+# Env files (keep a .env.example committed, real values never)
+.env
+.env.local
+*.env
+!*.env.example
+
+# Generated editor rules.
+/.cursor/rules/generated-*.mdc

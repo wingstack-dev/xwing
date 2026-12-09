@@ -1,0 +1,219 @@
+package env
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/wingstack-dev/xwing/internal/gitenv"
+)
+
+func hasMatchingSessionManifest(root, id string, archived bool) bool {
+	if root == "" || id == "" {
+		return false
+	}
+	s, err := loadSessionAt(root)
+	if err != nil || s.ID != id {
+		return false
+	}
+	if archived {
+		return s.Status == "archived"
+	}
+	return s.Status != "archived"
+}
+
+// SessionStoragePath returns the directory storing s under ~/.xwing/envs.
+func SessionStoragePath(s Session) string {
+	archived := s.Status == "archived"
+	if s.Path != "" && hasMatchingSessionManifest(s.Path, s.ID, archived) {
+		return s.Path
+	}
+	if root := SessionPath(s.ID); hasMatchingSessionManifest(root, s.ID, archived) {
+		return root
+	}
+	return SessionPath(s.ID)
+}
+
+func sessionStorageRoot(s Session) string {
+	return SessionStoragePath(s)
+}
+
+func ownedArchiveWorktree(root, path string) error {
+	canonicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	canonicalPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("inspect worktree %s: %w", path, err)
+	}
+	if canonicalRoot == canonicalPath || !pathInside(canonicalPath, canonicalRoot) {
+		return fmt.Errorf("worktree %s is outside its environment", path)
+	}
+	return nil
+}
+
+// trackedFiles lists the repository's tracked paths, refusing a checkout that
+// hides tracked paths from status, whose ignored data cannot be classified.
+func trackedFiles(repo RepositoryState) (map[string]bool, error) {
+	command := gitenv.CommandContext(gitContext(), repo.Path, "ls-files", "-v", "-z")
+	command.WaitDelay = gitWaitDelay
+	tracked, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("inspect tracked files in %s: %w", repo.Name, err)
+	}
+	paths := map[string]bool{}
+	for _, entry := range strings.Split(string(tracked), "\x00") {
+		if len(entry) > 2 {
+			paths[entry[2:]] = true
+		}
+		if len(entry) > 2 && (entry[0] == 'S' || entry[0] >= 'a' && entry[0] <= 'z') {
+			return nil, fmt.Errorf("%s has a tracked path hidden from ordinary status checks: %q", repo.Name, entry[2:])
+		}
+	}
+	return paths, nil
+}
+
+func archiveDisposableFiles(repo RepositoryState) error {
+	_, err := classifyIgnoredFiles(repo, false)
+	return err
+}
+
+func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]string, error) {
+	trackedPaths, err := trackedFiles(repo)
+	if err != nil {
+		return nil, err
+	}
+	command := gitenv.CommandContext(gitContext(), repo.Path, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+	command.WaitDelay = gitWaitDelay
+	ignored, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("inspect ignored files in %s: %w", repo.Name, err)
+	}
+	canonicalSource := ""
+	if allowSourceSymlinks {
+		canonicalSource, _ = filepath.EvalSymlinks(repo.Source)
+	}
+	managed := map[string]bool{}
+	for _, dependency := range repo.Dependencies {
+		if _, adapted := packageManagers[dependency.Manager]; !adapted || !filepath.IsLocal(dependency.Path) {
+			continue
+		}
+		dir := filepath.Join(repo.Path, dependency.Path, "node_modules")
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if err := ownedArchiveWorktree(repo.Path, dir); err == nil {
+			rel, _ := filepath.Rel(repo.Path, dir)
+			managed[filepath.ToSlash(rel)] = true
+		}
+	}
+	appManaged, outputs := appDisposablePaths(repo, trackedPaths)
+	for _, relative := range []string{".sparkwing/.tools", ".sparkwing/cache", ".sparkwing/jobs/.sparkwing/cache"} {
+		outputs[relative] = plainGeneratedDirectory(repo.Path, relative, trackedPaths)
+	}
+	for _, relative := range []string{".sparkwing/.resolved.mod", ".sparkwing/.resolved.sum"} {
+		full := filepath.Join(repo.Path, relative)
+		info, err := os.Lstat(full)
+		outputs[relative] = err == nil && info.Mode().IsRegular() && !trackedPaths[relative] && deleteContained(repo.Path, full, false) == nil && gitIgnores(repo.Path, full)
+	}
+	var sourceSymlinks []string
+	paths := strings.Split(string(ignored), "\x00")
+	for _, entry := range paths {
+		if entry == "" {
+			continue
+		}
+		// safety: a non-ignored container is only listed because its ignored children are, and they appear on their own lines.
+		if strings.HasSuffix(entry, "/") && !gitIgnores(repo.Path, filepath.Join(repo.Path, entry)) {
+			continue
+		}
+		relative := strings.TrimSuffix(entry, "/")
+		if declaredOutputPath(relative, outputs) {
+			if err := checkDeclaredOutput(repo, relative, outputs); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		appGenerated := false
+		for parent := relative; parent != "."; parent = filepath.Dir(parent) {
+			if appManaged[parent] {
+				appGenerated = true
+				break
+			}
+		}
+		if appGenerated || managed[relative] || disposableName(entry) {
+			continue
+		}
+		if allowSourceSymlinks && canonicalSource != "" && isSourceSymlink(repo.Path, relative, canonicalSource) {
+			sourceSymlinks = append(sourceSymlinks, relative)
+			continue
+		}
+		return nil, fmt.Errorf("%s contains unrecognized ignored data: %q; move or remove it before deletion", repo.Name, entry)
+	}
+	return sourceSymlinks, nil
+}
+
+func plainGeneratedDirectory(repoPath, relative string, tracked map[string]bool) bool {
+	if !plainInstallDirectory(repoPath, relative, tracked) || !gitIgnores(repoPath, filepath.Join(repoPath, relative)) {
+		return false
+	}
+	return filepath.WalkDir(filepath.Join(repoPath, relative), func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("generated directory contains a symlink")
+		}
+		return nil
+	}) == nil
+}
+
+func declaredOutputPath(relative string, outputs map[string]bool) bool {
+	for output := range outputs {
+		parent := path.Dir(output)
+		if relative == output || strings.HasPrefix(output, relative+"/") || parent != "." && strings.HasPrefix(relative, parent+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func checkDeclaredOutput(repo RepositoryState, relative string, outputs map[string]bool) error {
+	for output, disposable := range outputs {
+		if disposable && strings.HasPrefix(relative, output+"/") {
+			return nil
+		}
+	}
+	blocked := fmt.Errorf("%s contains unrecognized ignored data: %q; move or remove it before deletion", repo.Name, relative)
+	if disposable, declared := outputs[relative]; declared {
+		if disposable {
+			return nil
+		}
+		return blocked
+	}
+	ancestor := false
+	for output := range outputs {
+		if strings.HasPrefix(output, relative+"/") {
+			ancestor = true
+			break
+		}
+	}
+	full := filepath.Join(repo.Path, relative)
+	if !ancestor || deleteContained(repo.Path, full, false) != nil {
+		return blocked
+	}
+	entries, err := os.ReadDir(full)
+	if err != nil {
+		return fmt.Errorf("inspect ignored output parent %s: %w", relative, err)
+	}
+	for _, entry := range entries {
+		if err := checkDeclaredOutput(repo, relative+"/"+entry.Name(), outputs); err != nil {
+			return err
+		}
+	}
+	return nil
+}

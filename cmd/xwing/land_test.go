@@ -1,0 +1,218 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/wingstack-dev/xwing/internal/env"
+)
+
+func landingFixture(t *testing.T, verify string) (string, string, env.Session, string) {
+	t.Helper()
+	t.Setenv("XWING_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XWING_SOURCE_DIR", t.TempDir())
+	source := initWorkspaceRepo(t, filepath.Join(t.TempDir(), "app"))
+	manifest := "project: landing-fixture\nprofiles: [local]\ncommands:\n  test: {argv: [sh, -c, " + verify + "]}\nlanding: {branch: main, verify: test}\n"
+	if err := os.WriteFile(filepath.Join(source, ".xwing-env.yaml"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitForEnvCLI(t, source, "add", ".xwing-env.yaml")
+	gitForEnvCLI(t, source, "commit", "-m", "declare landing")
+	session, _, err := env.CreateSession("landing", "", env.FreshnessOff, env.PublishedDeny)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, repo, err := env.AddRepository(session.ID, source, "candidate", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err = env.FindSession(session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buildXwing(t), source, session, repo.Path
+}
+
+func runLandingCLI(t *testing.T, bin string, session env.Session, extra ...string) (landingView, string, error) {
+	t.Helper()
+	args := append([]string{"env", "land", "--session", session.ID, "-o", "json"}, extra...)
+	cmd := exec.Command(bin, args...)
+	cmd.Env = os.Environ()
+	out, err := cmd.CombinedOutput()
+	var result landingView
+	for _, line := range strings.Split(string(out), "\n") {
+		var record landingView
+		if json.Unmarshal([]byte(line), &record) == nil && record.Kind == "landing" {
+			result = record
+		}
+	}
+	return result, string(out), err
+}
+
+func TestLandUsesCommittedSourceVerification(t *testing.T) {
+	bin, source, session, candidate := landingFixture(t, "'exit 23'")
+	original := landingGitOutput(t, source, "rev-parse", "HEAD")
+	path := filepath.Join(candidate, ".xwing-env.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(data), "exit 23", "exit 0")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitForEnvCLI(t, candidate, "add", ".xwing-env.yaml")
+	gitForEnvCLI(t, candidate, "commit", "-m", "weaken verification")
+	result, out, err := runLandingCLI(t, bin, session)
+	if err == nil || result.Merged || landingGitOutput(t, source, "rev-parse", "HEAD") != original {
+		t.Fatalf("weakened candidate landed: %v %s", err, out)
+	}
+	if !strings.Contains(out, "23") {
+		t.Fatalf("source check did not execute: %s", out)
+	}
+}
+
+func landedSession(t *testing.T, id string) (env.Session, bool) {
+	t.Helper()
+	sessions, err := env.ListSessions("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range sessions {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return env.Session{}, false
+}
+
+func TestLandLeavesEnvironmentActive(t *testing.T) {
+	bin, source, session, candidate := landingFixture(t, "'test ! -e fail-verification'")
+	gitForEnvCLI(t, candidate, "commit", "--allow-empty", "-m", "candidate change")
+	before := landingGitOutput(t, source, "rev-parse", "HEAD")
+	result, out, err := runLandingCLI(t, bin, session, "--dry-run")
+	if err != nil || result.Verified || result.Merged || landingGitOutput(t, source, "rev-parse", "HEAD") != before {
+		t.Fatalf("preview: %v %s", err, out)
+	}
+	result, out, err = runLandingCLI(t, bin, session)
+	if err != nil || !result.Verified || !result.Merged || strings.Contains(out, "archive") {
+		t.Fatalf("landing: %v %s", err, out)
+	}
+	if _, ok := landedSession(t, session.ID); !ok {
+		t.Fatal("landing archived the environment")
+	}
+	if archives, err := env.ListArchived(); err != nil || len(archives) != 0 {
+		t.Fatalf("landing created an archive: %+v %v", archives, err)
+	}
+	if _, out, err := runLandingCLI(t, bin, session, "--keep"); err == nil {
+		t.Fatalf("landing accepted the removed --keep flag: %s", out)
+	}
+}
+
+func TestLifecyclePassKeepsLandedEnvironmentWithRunningCommand(t *testing.T) {
+	bin, _, session, candidate := landingFixture(t, "'exit 0'")
+	gitForEnvCLI(t, candidate, "commit", "--allow-empty", "-m", "candidate change")
+	if _, out, err := runLandingCLI(t, bin, session); err != nil {
+		t.Fatalf("landing: %v %s", err, out)
+	}
+	unlock, err := projectSessionLease(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	report, err := lifecyclePass(env.LifecycleOptions{Now: time.Now().Add(archiveWindow(t) + time.Hour)}, true)
+	if err != nil || len(report.Candidates) != 1 || report.Candidates[0].Blocked != env.BlockedRunning || report.Candidates[0].Applied {
+		t.Fatalf("running command pass = %+v %v", report, err)
+	}
+	if _, ok := landedSession(t, session.ID); !ok {
+		t.Fatal("running command did not keep the environment active")
+	}
+	if _, err := os.Stat(candidate); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func landingGitOutput(t *testing.T, path string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", path}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestProjectCommandPreventsArchiveUntilExit(t *testing.T) {
+	for _, entrypoint := range []string{"test", "env-exec", "profile-exec"} {
+		t.Run(entrypoint, func(t *testing.T) {
+			bin, _, session, candidate := landingFixture(t, "'read answer; exit 0'")
+			args := []string{"app", "test", "--session", session.ID, "-o", "plain"}
+			if entrypoint == "env-exec" {
+				args = []string{"env", "exec", "--session", session.ID, "--", "sh", "-c", "read answer"}
+			}
+			if entrypoint == "profile-exec" {
+				args = []string{"config", "env", "exec", "--path", candidate, "-o", "plain", "--", "sh", "-c", "read answer"}
+			}
+			command := exec.Command(bin, args...)
+			command.Env = os.Environ()
+			input, err := command.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := command.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = input.Close(); _ = command.Process.Kill(); _ = command.Wait() }()
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				store, err := candidateStore()
+				if err != nil {
+					t.Fatal(err)
+				}
+				release, err := store.Lock(candidateSession(session), true)
+				if err != nil {
+					break
+				}
+				release()
+				if time.Now().After(deadline) {
+					t.Fatal("command never acquired environment lease")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if _, err := env.AutoArchiveSession(session.ID, time.Now().Add(archiveWindow(t)+time.Hour)); err == nil {
+				t.Fatal("archived a running command")
+			}
+			if _, err := os.Stat(candidate); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := input.Write([]byte("done\n")); err != nil {
+				t.Fatal(err)
+			}
+			if err := command.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := env.AutoArchiveSession(session.ID, time.Now().Add(archiveWindow(t)+time.Hour)); err != nil {
+				t.Fatalf("lease not released after command: %v", err)
+			}
+		})
+	}
+}
+
+func TestTicketReminderReportsTheLedgerAndNeverClaimsDone(t *testing.T) {
+	cases := map[string]string{
+		"in_flight": "ticket BW-7 is in_flight; landing merged the code, not the ticket. When the work is done: bitwing ticket status -i BW-7 -s done --report-file <report>",
+		"done":      "ticket BW-7 is already done",
+		"cancelled": "ticket BW-7 is already cancelled", //nolint:misspell // the ledger spells the status cancelled
+		"unknown":   "ticket BW-7: status unknown (bitwing did not answer); close it when the work is done",
+	}
+	for status, want := range cases {
+		if got := ticketReminder("BW-7", status); got != want {
+			t.Errorf("%s: %q", status, got)
+		}
+	}
+}

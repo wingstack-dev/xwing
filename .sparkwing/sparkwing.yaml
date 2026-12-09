@@ -1,0 +1,9 @@
+# Registry of every pipeline this repo defines; each entry becomes a target for
+# `sparkwing run <name>`. Add one with `sparkwing pipeline new --pipeline <name> --template minimal`.
+pipelines:
+  - name: gate
+    entrypoint: Gate
+    run:
+      route: local
+    on:
+      pre_commit: {}

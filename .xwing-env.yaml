@@ -1,0 +1,26 @@
+project: xwing
+profiles: [local]
+commands:
+  install:
+    argv: [env, GOWORK=off, sh, -c, 'go mod download && go -C .sparkwing mod download']
+    description: Download application and pipeline Go dependencies
+  build:
+    argv: [env, GOWORK=off, go, run, ./cmd/build, --out, bin/xwing]
+    description: Build a local CLI with checkout metadata
+  test:
+    argv: [env, GOWORK=off, go, test, ./...]
+    description: Run application Go tests
+  test-pipeline:
+    argv: [env, GOWORK=off, go, test, ./...]
+    dir: .sparkwing
+    description: Run pipeline helper tests
+  run:
+    argv: [env, GOWORK=off, go, run, ./cmd/xwing]
+    description: Run the checkout CLI with arguments after --
+  verify:
+    argv: [env, GOWORK=off, sparkwing, run, gate]
+    description: Run the repository landing gate
+landing:
+  branch: main
+  verify: verify
+  push: true

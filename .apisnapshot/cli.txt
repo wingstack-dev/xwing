@@ -1,0 +1,14 @@
+# top-level commands (main.go switch cmd)
+
+app
+config
+docs
+env
+help
+info
+init
+serve
+switch
+tool
+update
+version
