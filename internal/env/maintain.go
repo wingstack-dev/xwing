@@ -74,7 +74,6 @@ type StorageTrim struct {
 	Removed     int          `json:"removed"`
 	Archived    int          `json:"archived,omitempty"`
 	ArchivedIDs []string     `json:"archived_ids,omitempty"`
-	Deleted     int          `json:"deleted,omitempty"`
 	Measured    bool         `json:"measured"`
 	Unreadable  []Unreadable `json:"-"`
 }

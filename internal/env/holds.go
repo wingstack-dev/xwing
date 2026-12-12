@@ -417,22 +417,3 @@ func (r *Retirement) AutoDelete(now time.Time, approved []OrphanedWorktree) (Del
 	}
 	return deleteSessionLocked(r.Session.ID, r.Session.ID, approvedOrphans(approved))
 }
-
-// CheckStorageDelete reports why storage pressure may not delete the archive at
-// now. It reads the session loaded under the retirement lock, so an archive
-// restored or rearchived since it was selected is judged by its current age;
-// a caller checks it before stopping anything.
-func (r *Retirement) CheckStorageDelete(now time.Time, protect time.Duration) error {
-	if l := AssessStorageDelete(r.Session, now, protect); !l.Eligible() {
-		return fmt.Errorf("environment is not eligible for deletion: %s", strings.Join(l.Blockers, "; "))
-	}
-	return nil
-}
-
-// StorageDelete deletes the archive once CheckStorageDelete passes.
-func (r *Retirement) StorageDelete(now time.Time, protect time.Duration) (DeleteReport, error) {
-	if err := r.CheckStorageDelete(now, protect); err != nil {
-		return DeleteReport{}, err
-	}
-	return deleteSessionLocked(r.Session.ID, r.Session.ID, discardScope(false))
-}
