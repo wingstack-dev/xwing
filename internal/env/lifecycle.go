@@ -391,11 +391,11 @@ func archiveQuiet(s Session, now time.Time) error {
 	return nil
 }
 
-// fileChangedAfter finds a file under tree, other than those in skip, whose
-// content or metadata changed after since, judged by the later of its
-// modification and change times so a copy that preserved an old modification
-// time still counts. A missing tree holds nothing; an entry it cannot read is
-// an error.
+// fileChangedAfter finds a regular file under tree, other than those in skip,
+// modified after since. It reads modification times only: an inode's change time also
+// moves when another hard link to it, such as a pnpm store entry, is removed,
+// which would hold archives indefinitely. A missing tree holds nothing; an
+// entry it cannot read is an error.
 func fileChangedAfter(tree string, since time.Time, skip map[string]bool) (string, time.Time, error) {
 	var found string
 	var changed time.Time
@@ -406,7 +406,8 @@ func fileChangedAfter(tree string, since time.Time, skip map[string]bool) (strin
 			}
 			return err
 		}
-		if entry.IsDir() || skip[current] {
+		// A symlink holds no data of its own; deletion removes only the link.
+		if entry.IsDir() || entry.Type()&fs.ModeSymlink != 0 || skip[current] {
 			return nil
 		}
 		info, err := entry.Info()
@@ -416,11 +417,7 @@ func fileChangedAfter(tree string, since time.Time, skip map[string]bool) (strin
 		if err != nil {
 			return err
 		}
-		at := info.ModTime()
-		if c := changeTime(info); c.After(at) {
-			at = c
-		}
-		if at.After(since) {
+		if at := info.ModTime(); at.After(since) {
 			found, changed = current, at
 			return filepath.SkipAll
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,11 +54,40 @@ func archivedCLIEnvironment(t *testing.T, repo, name string) env.Session {
 	return s
 }
 
-// backdateArchive rewrites an archive's recorded archive time, so a subprocess
-// that reads the wall clock sees it as due for deletion.
+// backdateArchive rewrites an archive's recorded archive time and ages its
+// files and evidence to match, so a subprocess that reads the wall clock sees
+// an archive untouched since then.
 func backdateArchive(t *testing.T, s env.Session, age time.Duration) {
 	t.Helper()
 	backdateManifest(t, filepath.Join(env.SessionStoragePath(s), ".xwing"), age, "archived_at")
+	then := time.Now().Add(-age)
+	events := env.EventsPath(s.ID)
+	if data, err := os.ReadFile(events); err == nil {
+		var aged []string
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			var event map[string]any
+			if line == "" || json.Unmarshal([]byte(line), &event) != nil {
+				t.Fatalf("unreadable event %q", line)
+			}
+			event["at"] = then.UTC().Format(time.RFC3339Nano)
+			encoded, err := json.Marshal(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			aged = append(aged, string(encoded))
+		}
+		if err := os.WriteFile(events, []byte(strings.Join(aged, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tree := range []string{env.SessionStoragePath(s), env.SessionEvidencePath(s.ID)} {
+		_ = filepath.WalkDir(tree, func(path string, entry fs.DirEntry, err error) error {
+			if err == nil && entry.Type()&fs.ModeSymlink == 0 {
+				_ = os.Chtimes(path, then, then)
+			}
+			return nil
+		})
+	}
 }
 
 // backdateManifest sets the named manifest time fields to age before now.

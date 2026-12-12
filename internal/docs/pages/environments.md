@@ -486,7 +486,7 @@ branches, source repositories, app logs, and candidate runtime data.
 The archive must also have been quiet for the whole window: an activity-log
 event other than `agent.session` presence, or a file deletion would remove
 (in `.scratch`, `.exchange`, a worktree, `.state` or the environment's evidence)
-whose modification or change time falls inside the last
+whose modification time falls inside the last
 `delete_archive_after_days`, restarts the wait, and gc names it. Changes in the
 hour after the archive time are archiving's own writes and do not count. An
 activity log

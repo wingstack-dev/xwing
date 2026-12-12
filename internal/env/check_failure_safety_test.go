@@ -155,25 +155,6 @@ func TestArchiveDeletionKeepsFilesWrittenInsideTheRetentionWindow(t *testing.T) 
 	}
 }
 
-func TestChangeTimeSeesACopyThatKeptAnOldModificationTime(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "copied.png")
-	writeFile(t, path, "capture\n")
-	old := time.Now().Add(-90 * 24 * time.Hour)
-	if err := os.Chtimes(path, old, old); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed := changeTime(info); changed.Before(time.Now().Add(-time.Hour)) {
-		t.Fatalf("change time %s follows the preserved modification time", changed)
-	}
-	if _, at, err := fileChangedAfter(filepath.Dir(path), time.Now().Add(-time.Hour), nil); err != nil || at.IsZero() {
-		t.Fatalf("fileChangedAfter = %s %v, want the copy found", at, err)
-	}
-}
-
 func TestReclaimKeepsStorageWrittenAfterTheReport(t *testing.T) {
 	s := ignoredDataFixture(t, "stale-age", "dist/\n.tmp/\n", nil, map[string]string{"dist/app.js": "built\n", ".tmp/old.txt": "old\n"})
 	worktree := s.Repositories[0].Path
