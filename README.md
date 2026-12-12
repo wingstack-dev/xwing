@@ -621,10 +621,7 @@ Inside an environment, `add`, `status`, `refresh`, `enter`, `exec`, and `policy`
   when `envs`, `candidates`, and `scratch` exceed `maintenance.storage_max_gb`
   (default 100), stopping at 80% of the limit or when no eligible items remain.
   Active and archived environments qualify, however recently used; only storage modified
-  within `maintenance.storage_protect_hours` (default 24) is kept. Still above
-  target, it archives the oldest idle environments in place, then deletes
-  archives least recently active first, only those that pass every `env gc`
-  deletion guard and were neither archived nor active within that window.
+  within `maintenance.storage_protect_hours` (default 24) is kept.
   Dependency installs require
   `reclaim --dependencies`. `--dry-run` reports planned sizes and counts. It
   removes `.lintcache`, `.lint-cache`, `.golangci-cache`, `.tmp` and `.claude-scratch` from
@@ -633,10 +630,7 @@ Inside an environment, `add`, `status`, `refresh`, `enter`, `exec`, and `policy`
   the background every `interval_hours` (default 6) or when the cache has likely
   outgrown its limit; `--install-timer` schedules `env gc --apply` and the pass
   with a systemd user timer on Linux or a launchd agent on macOS, which run at
-  low priority and never defer while the host is busy.
-  `maintenance.disposable_ignored` lists ignored directories, such as
-  `.t3/caches`, that this machine's tools regenerate, so they do not block
-  automatic deletion. With
+  low priority and never defer while the host is busy. With
   `maintenance.free_space_warn_gb` and `maintenance.free_space_path` set,
   commands that add disk first warn on stderr when that filesystem is below the threshold and
   then run unchanged.
