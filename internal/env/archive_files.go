@@ -1,11 +1,9 @@
 package env
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -125,25 +123,24 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 	}
 	var sourceSymlinks, disposable []string
 	paths := strings.Split(string(ignored), "\x00")
-	var dirs []string
-	for _, entry := range paths {
-		if relative, dir := strings.CutSuffix(entry, "/"); dir {
-			dirs = append(dirs, relative)
-		}
-	}
-	ignoredDirs, err := gitIgnoredSet(repo.Path, dirs)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", repo.Name, err)
-	}
 	for _, entry := range paths {
 		if entry == "" {
 			continue
 		}
-		relative, dir := strings.CutSuffix(entry, "/")
-		// safety: a non-ignored container is only listed because its ignored children are, and they appear on their own lines.
-		if dir && !ignoredDirs[relative] {
-			continue
+		// safety: a non-ignored container is only listed because its ignored children
+		// are, and they appear on their own lines. The check takes an absolute path,
+		// which Git never reads as pathspec magic, and a check Git cannot answer keeps
+		// the data rather than skipping it.
+		if strings.HasSuffix(entry, "/") {
+			ignored, err := gitIgnoreCheck(repo.Path, filepath.Join(repo.Path, entry))
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", repo.Name, err)
+			}
+			if !ignored {
+				continue
+			}
 		}
+		relative := strings.TrimSuffix(entry, "/")
 		if declaredOutputPath(relative, outputs) {
 			if err := checkDeclaredOutput(repo, relative, outputs); err != nil {
 				return nil, err
@@ -176,38 +173,6 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 		}
 	}
 	return sourceSymlinks, nil
-}
-
-// gitIgnoredSet reports which repository-relative paths Git ignores, asking
-// one git check-ignore for all of them. When that run fails, each path is asked
-// on its own, and a path Git cannot answer for fails the whole set: a caller
-// that took an unanswered path for unignored would skip the data inside it.
-func gitIgnoredSet(repoPath string, relatives []string) (map[string]bool, error) {
-	ignored := map[string]bool{}
-	if len(relatives) == 0 {
-		return ignored, nil
-	}
-	command := gitenv.CommandContext(gitContext(), repoPath, "check-ignore", "-z", "--stdin")
-	command.WaitDelay = gitWaitDelay
-	command.Stdin = strings.NewReader(strings.Join(relatives, "\x00") + "\x00")
-	out, err := command.Output()
-	var exit *exec.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
-		for _, relative := range relatives {
-			answer, err := gitIgnoreCheck(repoPath, filepath.Join(repoPath, relative))
-			if err != nil {
-				return nil, err
-			}
-			ignored[relative] = answer
-		}
-		return ignored, nil
-	}
-	for _, relative := range strings.Split(string(out), "\x00") {
-		if relative != "" {
-			ignored[relative] = true
-		}
-	}
-	return ignored, nil
 }
 
 func plainGeneratedDirectory(repoPath, relative string, tracked map[string]bool) bool {

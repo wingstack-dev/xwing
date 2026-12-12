@@ -269,6 +269,14 @@ func deleteBlockers(s Session, l *Lifecycle, now time.Time, discardOrphans bool)
 			l.block(BlockedDirty, w.Name+" has uncommitted or untracked changes")
 		}
 	}
+	for _, repo := range sessionWorktrees(s) {
+		if _, err := os.Lstat(repo.Path); err != nil || orphanedCheckout(repo.Path) {
+			continue
+		}
+		if err := archiveDisposableFiles(repo); err != nil {
+			l.block(BlockedDirty, err.Error())
+		}
+	}
 	for _, repo := range s.Repositories {
 		if repo.ArchiveSnapshot {
 			ref := archiveSnapshotCommitRef(repo)
@@ -322,21 +330,9 @@ func deleteBlockers(s Session, l *Lifecycle, now time.Time, discardOrphans bool)
 	for _, blocker := range report.Blockers {
 		l.block(BlockedOther, blocker)
 	}
-	// perf: classifying ignored data is the costliest check, and any other
-	// blocker already keeps the archive, so it runs only when none does.
-	if len(l.Blockers) > 0 {
-		return
-	}
-	for _, repo := range sessionWorktrees(s) {
-		if _, err := os.Lstat(repo.Path); err != nil || orphanedCheckout(repo.Path) {
-			continue
-		}
-		if err := archiveDisposableFiles(repo); err != nil {
-			l.block(BlockedDirty, err.Error())
-			return
-		}
-	}
-	if l.Due {
+	// perf: the quiet check walks the archive, so it runs only when nothing else
+	// already keeps it.
+	if l.Due && len(l.Blockers) == 0 {
 		if err := archiveQuiet(s, now); err != nil {
 			l.block(BlockedOther, err.Error())
 		}

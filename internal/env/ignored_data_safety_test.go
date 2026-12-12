@@ -332,7 +332,7 @@ func TestDeletionKeepsDisposableDataHoldingARepository(t *testing.T) {
 	}
 }
 
-func TestBatchedIgnoreCheckStillFindsUnrecognizedDataAmongOutputs(t *testing.T) {
+func TestIgnoredDataCheckFindsUnrecognizedDataAmongOutputs(t *testing.T) {
 	files := map[string]string{"pkg049/secret/key": "secret\n", "notes dir/secret/key": "secret\n"}
 	for i := range 100 {
 		files[filepath.Join("pkg"+string(rune('0'+i/10))+string(rune('0'+i%10)), "dist", "x")] = "x\n"

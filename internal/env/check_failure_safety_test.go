@@ -224,3 +224,25 @@ func TestDeletionKeepsASnapshotWhoseSourceCannotBeInspected(t *testing.T) {
 		t.Fatalf("archive record lost: %v", err)
 	}
 }
+
+func TestArchiveKeepsAnIgnoredDirectoryNamedLikeAPathspec(t *testing.T) {
+	s := ignoredDataFixture(t, "pathspec-name", ":(top)private/\n", nil, map[string]string{":(top)private/only-copy.txt": "only copy\n"})
+	if err := archiveDisposableFiles(s.Repositories[0]); err == nil {
+		t.Fatal("deletion would discard an ignored directory whose name reads as a pathspec")
+	}
+	archived, err := ArchiveSession(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worktree := archived.Repositories[0].Path
+	if archived.Repositories[0].ArchiveSnapshot {
+		restored, err := RestoreSession(archived.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		worktree = restored.Repositories[0].Path
+	}
+	if got, err := os.ReadFile(filepath.Join(worktree, ":(top)private", "only-copy.txt")); err != nil || string(got) != "only copy\n" {
+		t.Fatalf("archive lost the only copy: %q %v", got, err)
+	}
+}
