@@ -1084,8 +1084,14 @@ func archiveSessionModeLocked(s Session, allowSnapshot bool) (Session, error) {
 			return s, fmt.Errorf("archive saved at %s; worktree %s changed during archive snapshot; preserved on disk for recovery", root, wt.oldPath)
 		}
 		if _, rmErr := git(wt.source, "worktree", "remove", "--force", wt.oldPath); rmErr != nil {
-			revertUnremoved(idx)
-			return s, fmt.Errorf("archive saved at %s; remove snapshotted worktree %s: %w", root, wt.oldPath, rmErr)
+			// safety: Git may have deleted part of the worktree before failing, so its
+			// snapshot is dropped only when the worktree still holds everything it saved.
+			if after, err := snapshotContentFingerprint(wt.oldPath, wt.sourceSymlinks); err == nil && after == wt.fingerprint {
+				revertUnremoved(idx)
+				return s, fmt.Errorf("archive saved at %s; remove snapshotted worktree %s: %w", root, wt.oldPath, rmErr)
+			}
+			revertUnremoved(idx + 1)
+			return s, fmt.Errorf("archive saved at %s; removing worktree %s failed partway, so its archive snapshot holds the work: remove what is left of the worktree and run git worktree prune in %s, then restore: %w", root, wt.oldPath, wt.source, rmErr)
 		}
 	}
 	dropArchivedInstalls(s)

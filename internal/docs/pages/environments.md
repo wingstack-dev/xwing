@@ -224,7 +224,9 @@ deletion unlinks `.evidence` and removes the environment root (including
 without unrecognized ignored files as treeless snapshots in place (preserving
 uncommitted diffs, untracked files, and pinned detached HEAD refs) rather than
 keeping full checked-out worktrees; `xwing env restore` recreates the worktrees
-and reapplies the snapshot losslessly.
+and reapplies the snapshot losslessly. If removing the worktree fails partway,
+the archive keeps the snapshot and says so; remove what is left of the worktree
+and run `git worktree prune` in the source checkout before restoring.
 
 Use `xwing env scratch path` for per-environment scratch files (one-off scripts,
 probes, and temporary files) stored directly inside the environment root at
