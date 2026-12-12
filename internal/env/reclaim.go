@@ -331,7 +331,7 @@ func outputDirectoryKeptWith(root, dir string, tracked map[string]bool, ignored 
 	case err != nil || !filepath.IsLocal(relative):
 		return fmt.Errorf("it lies outside its worktree")
 	case !ignored:
-		return fmt.Errorf("Git no longer ignores it")
+		return fmt.Errorf("git no longer ignores it")
 	case holdsTrackedFile(filepath.ToSlash(relative), tracked):
 		return fmt.Errorf("it holds tracked files")
 	case holdsNestedRepo(dir):
