@@ -173,3 +173,42 @@ func TestChangeTimeSeesACopyThatKeptAnOldModificationTime(t *testing.T) {
 		t.Fatalf("fileChangedAfter = %s %v, want the copy found", at, err)
 	}
 }
+
+func TestReclaimKeepsStorageWrittenAfterTheReport(t *testing.T) {
+	s := ignoredDataFixture(t, "stale-age", "dist/\n.tmp/\n", nil, map[string]string{"dist/app.js": "built\n", ".tmp/old.txt": "old\n"})
+	worktree := s.Repositories[0].Path
+	exchange := filepath.Join(SessionStoragePath(s), ".exchange", "scratch")
+	writeTree(t, filepath.Join(exchange, "old.txt"), "old\n")
+	past := time.Now().Add(-48 * time.Hour)
+	for _, dir := range []string{filepath.Join(worktree, "dist"), filepath.Join(worktree, ".tmp"), exchange} {
+		_ = filepath.Walk(dir, func(path string, _ os.FileInfo, _ error) error { return os.Chtimes(path, past, past) })
+	}
+	report, err := ReclaimableItems(ReclaimOptions{Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	junk, err := JunkItems(time.Now(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{filepath.Join(worktree, "dist"): true, filepath.Join(worktree, ".tmp"): true, exchange: true}
+	found := 0
+	for _, item := range append(report.Items, junk...) {
+		if !want[item.Path] {
+			continue
+		}
+		found++
+		fresh := filepath.Join(item.Path, "written-after-the-report.txt")
+		writeFile(t, fresh, "new work\n")
+		if err := Reclaim(item); err == nil {
+			t.Fatalf("reclaim removed %s although %s was written after the report", item.Path, fresh)
+		}
+		if _, err := os.Stat(fresh); err != nil {
+			t.Fatalf("new file lost: %v", err)
+		}
+		_ = os.Remove(fresh)
+	}
+	if found < len(want) {
+		t.Fatalf("report %+v and junk %+v miss some of %v", report.Items, junk, want)
+	}
+}

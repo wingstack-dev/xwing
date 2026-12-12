@@ -730,6 +730,9 @@ func Reclaim(item Reclaimable) error {
 	if item.Kind == ReclaimOrphanTool && environmentExists(item.SessionID) {
 		return fmt.Errorf("%s belongs to environment %s again", item.Path, item.SessionID)
 	}
+	if err := unchangedSinceReport(item); err != nil {
+		return fmt.Errorf("keep %s: %w", item.Path, err)
+	}
 	switch item.Kind {
 	case ReclaimDependencies, ReclaimBuildOutput, ReclaimJunk:
 		if item.repo.Path == "" {
@@ -745,4 +748,40 @@ func Reclaim(item Reclaimable) error {
 		}
 	}
 	return os.RemoveAll(item.Path)
+}
+
+// unchangedSinceReport refuses an item whose newest modification is later than
+// the report recorded, so storage written after the age check, such as an
+// artifact a build just produced, is kept. An item that recorded no age is
+// not rechecked, and one that can no longer be measured in full is kept.
+func unchangedSinceReport(item Reclaimable) error {
+	if item.Modified == "" {
+		return nil
+	}
+	recorded := item.stats.newest
+	if recorded.IsZero() {
+		var err error
+		if recorded, err = time.Parse(time.RFC3339, item.Modified); err != nil {
+			return fmt.Errorf("its recorded age %q cannot be read", item.Modified)
+		}
+	}
+	info, err := os.Lstat(item.Path)
+	if err != nil {
+		return fmt.Errorf("inspect it: %w", err)
+	}
+	newest := info.ModTime()
+	if info.IsDir() {
+		stats, err := measureDirectory(item.Path)
+		if err != nil {
+			return fmt.Errorf("measure it: %w", err)
+		}
+		if len(stats.unreadable) > 0 {
+			return fmt.Errorf("part of it cannot be read: %s", stats.unreadable[0].Path)
+		}
+		newest = stats.newest
+	}
+	if newest.Truncate(time.Second).After(recorded.Truncate(time.Second)) {
+		return fmt.Errorf("it changed at %s, after the report", newest.UTC().Format(time.RFC3339))
+	}
+	return nil
 }

@@ -116,7 +116,8 @@ Two windows bound a pass, and storage is reported only when both hold. --idle
 asks how long the environment has been untouched, measured the way automatic
 archiving measures activity. --older-than asks how long the storage itself has
 been untouched, measured from the newest file in it, so an artifact a build just
-produced survives even in an idle environment. Orphaned candidate trees answer
+produced survives even in an idle environment. Removal measures each item again
+and keeps one that changed after the report or can no longer be read in full. Orphaned candidate trees answer
 to --older-than alone, because no environment resolves them. Completed command
 scratch ignores both windows after ownership confirms cleanup.
 
