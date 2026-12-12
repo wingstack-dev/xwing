@@ -195,7 +195,6 @@ func TestBuildOutputAndJunkHoldingARepositoryStayGuarded(t *testing.T) {
 					t.Fatalf("junk removal offers %s, which holds a repository", junk)
 				}
 			}
-			// A stale plan made before the repository appeared is refused too.
 			for _, item := range []Reclaimable{
 				{SessionID: s.ID, Kind: ReclaimBuildOutput, Path: dist, repo: s.Repositories[0]},
 				{SessionID: s.ID, Kind: ReclaimJunk, Path: junk, repo: s.Repositories[0]},

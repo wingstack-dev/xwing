@@ -363,7 +363,7 @@ func archiveQuiet(s Session, now time.Time) error {
 		}
 	}
 	root := sessionStorageRoot(s)
-	// The manifest records the archive time itself, and the event log is judged
+	// safety: the manifest records the archive time itself, and the event log is judged
 	// above by its events.
 	skip := map[string]bool{filepath.Join(root, ".xwing"): true, filepath.Join(root, "environment.json"): true, EventsPath(s.ID): true}
 	for _, tree := range []string{root, SessionEvidencePath(s.ID)} {
@@ -393,7 +393,7 @@ func fileChangedAfter(tree string, since time.Time, skip map[string]bool) (strin
 			}
 			return err
 		}
-		// A symlink holds no data of its own; deletion removes only the link.
+		// safety: a symlink holds no data of its own; deletion removes only the link.
 		if entry.IsDir() || entry.Type()&fs.ModeSymlink != 0 || skip[current] {
 			return nil
 		}
