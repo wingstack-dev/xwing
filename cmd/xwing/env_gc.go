@@ -53,8 +53,9 @@ keep it active.
 An archived environment is due for permanent deletion after
 maintenance.delete_archive_after_days (default 30) since it was archived. Deletion uses the xwing env delete guards and additionally requires
 every worktree to be clean, with no untracked files or unrecognized ignored data,
-every attached branch's commits to be on a remote-tracking branch, and no
-external hold. Git
+every attached branch's commits to be on a remote-tracking branch, no
+external hold, and no activity-log event or file change inside the window; an
+activity log or file it cannot read keeps the archive. Git
 branches, source repositories, app logs and candidate runtime data remain.
 Deletion accepts recognized ignored worktree paths and managed dependencies,
 regular files directly under .state/, and extra directories at the root or under

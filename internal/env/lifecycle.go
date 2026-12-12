@@ -3,6 +3,7 @@ package env
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -214,7 +215,7 @@ func assessLifecycle(s Session, now time.Time, discardOrphans bool) Lifecycle {
 		}
 	}
 	if s.Status == "archived" {
-		deleteBlockers(s, &l, discardOrphans)
+		deleteBlockers(s, &l, now, discardOrphans)
 	} else if l.Due && l.Action == LifecycleArchive {
 		if _, err := archiveExtraEntries(s, SessionPath(s.ID)); err != nil {
 			l.block(BlockedOther, err.Error())
@@ -247,7 +248,7 @@ func lifecycleActivity(s Session) error {
 	return nil
 }
 
-func deleteBlockers(s Session, l *Lifecycle, discardOrphans bool) {
+func deleteBlockers(s Session, l *Lifecycle, now time.Time, discardOrphans bool) {
 	var unreadable notReadableError
 	if l.Due && errors.As(requireReadable(sessionStorageRoot(s)), &unreadable) {
 		l.Unreadable = []Unreadable{unreadable.entry}
@@ -335,6 +336,97 @@ func deleteBlockers(s Session, l *Lifecycle, discardOrphans bool) {
 			return
 		}
 	}
+	if l.Due {
+		if err := archiveQuiet(s, now); err != nil {
+			l.block(BlockedOther, err.Error())
+		}
+	}
+}
+
+// archiveSettleTime bounds how long archiving may keep writing into an
+// archive after recording its archive time.
+const archiveSettleTime = time.Hour
+
+// archiveQuiet reports why an archive due for deletion has not been quiet for
+// the whole of maintenance.delete_archive_after_days before now: it recorded
+// an event other than agent presence, or a file deletion would remove changed,
+// inside that window. Archive time alone misses work written into an archive
+// after it was made. An activity log or tree it cannot read in full keeps the
+// archive. perf: it walks the archive, so it runs after every other check.
+func archiveQuiet(s Session, now time.Time) error {
+	deleteAfter, err := AutoDeleteAfterDuration()
+	if err != nil {
+		return err
+	}
+	since := now.Add(-deleteAfter)
+	// Archiving writes the archive after stamping its time, so changes in the
+	// hour that follows belong to the archive rather than to later work.
+	if archivedAt, err := time.Parse(time.RFC3339Nano, s.ArchivedAt); err != nil {
+		return fmt.Errorf("archive time is not recorded")
+	} else if settled := archivedAt.Add(archiveSettleTime); since.Before(settled) {
+		since = settled
+	}
+	events, err := ReadEvents(s.ID, since, 0)
+	if err != nil {
+		return fmt.Errorf("its activity log cannot be read in full, so recent activity cannot be ruled out: %w", err)
+	}
+	for _, event := range events {
+		if event.Type != agentSessionEvent {
+			return fmt.Errorf("it recorded %s at %s, within maintenance.delete_archive_after_days", event.Type, event.At)
+		}
+	}
+	root := sessionStorageRoot(s)
+	// The manifest records the archive time itself, and the event log is judged
+	// above by its events.
+	skip := map[string]bool{filepath.Join(root, ".xwing"): true, filepath.Join(root, "environment.json"): true, EventsPath(s.ID): true}
+	for _, tree := range []string{root, SessionEvidencePath(s.ID)} {
+		path, changed, err := fileChangedAfter(tree, since, skip)
+		if err != nil {
+			return fmt.Errorf("cannot rule out recent writes: %w", err)
+		}
+		if path != "" {
+			return fmt.Errorf("%s changed at %s, within maintenance.delete_archive_after_days", path, changed.UTC().Format(time.RFC3339))
+		}
+	}
+	return nil
+}
+
+// fileChangedAfter finds a file under tree, other than those in skip, whose
+// content or metadata changed after since, judged by the later of its
+// modification and change times so a copy that preserved an old modification
+// time still counts. A missing tree holds nothing; an entry it cannot read is
+// an error.
+func fileChangedAfter(tree string, since time.Time, skip map[string]bool) (string, time.Time, error) {
+	var found string
+	var changed time.Time
+	err := filepath.WalkDir(tree, func(current string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if current == tree && errors.Is(err, fs.ErrNotExist) {
+				return filepath.SkipAll
+			}
+			return err
+		}
+		if entry.IsDir() || skip[current] {
+			return nil
+		}
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		at := info.ModTime()
+		if c := changeTime(info); c.After(at) {
+			at = c
+		}
+		if at.After(since) {
+			found, changed = current, at
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found, changed, err
 }
 
 // LifecycleCandidate is an environment whose automatic step is due.
