@@ -131,7 +131,10 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 			dirs = append(dirs, relative)
 		}
 	}
-	ignoredDirs := gitIgnoredSet(repo.Path, dirs)
+	ignoredDirs, err := gitIgnoredSet(repo.Path, dirs)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", repo.Name, err)
+	}
 	for _, entry := range paths {
 		if entry == "" {
 			continue
@@ -176,12 +179,13 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 }
 
 // gitIgnoredSet reports which repository-relative paths Git ignores, asking
-// one git check-ignore for all of them. When that run fails, as it does for a
-// path beyond a symlink, each path is asked on its own.
-func gitIgnoredSet(repoPath string, relatives []string) map[string]bool {
+// one git check-ignore for all of them. When that run fails, each path is asked
+// on its own, and a path Git cannot answer for fails the whole set: a caller
+// that took an unanswered path for unignored would skip the data inside it.
+func gitIgnoredSet(repoPath string, relatives []string) (map[string]bool, error) {
 	ignored := map[string]bool{}
 	if len(relatives) == 0 {
-		return ignored
+		return ignored, nil
 	}
 	command := gitenv.CommandContext(gitContext(), repoPath, "check-ignore", "-z", "--stdin")
 	command.WaitDelay = gitWaitDelay
@@ -190,16 +194,20 @@ func gitIgnoredSet(repoPath string, relatives []string) map[string]bool {
 	var exit *exec.ExitError
 	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
 		for _, relative := range relatives {
-			ignored[relative] = gitIgnores(repoPath, filepath.Join(repoPath, relative))
+			answer, err := gitIgnoreCheck(repoPath, filepath.Join(repoPath, relative))
+			if err != nil {
+				return nil, err
+			}
+			ignored[relative] = answer
 		}
-		return ignored
+		return ignored, nil
 	}
 	for _, relative := range strings.Split(string(out), "\x00") {
 		if relative != "" {
 			ignored[relative] = true
 		}
 	}
-	return ignored
+	return ignored, nil
 }
 
 func plainGeneratedDirectory(repoPath, relative string, tracked map[string]bool) bool {

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -386,11 +387,28 @@ func orphanCandidates(live map[string]bool, before time.Time, scan *storageScan)
 }
 
 // gitIgnores reports whether the repository ignores path, which is what proves a
-// directory holds generated rather than authored content.
+// directory holds generated rather than authored content. A check Git cannot
+// answer reports false, so a caller asking it to permit removal keeps the path.
 func gitIgnores(repo, path string) bool {
+	ignored, err := gitIgnoreCheck(repo, path)
+	return err == nil && ignored
+}
+
+// gitIgnoreCheck asks Git whether it ignores path. Exit status 1 means it does
+// not; any other failure is an error, never an answer.
+func gitIgnoreCheck(repo, path string) (bool, error) {
 	command := gitenv.CommandContext(gitContext(), repo, "check-ignore", "-q", "--", path)
 	command.WaitDelay = gitWaitDelay
-	return command.Run() == nil
+	err := command.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return false, nil
+	default:
+		return false, fmt.Errorf("check whether Git ignores %s: %w", path, err)
+	}
 }
 
 // treeStats is what one walk measured: bytes held only by this tree, files
