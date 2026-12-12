@@ -207,3 +207,127 @@ func TestBuildOutputAndJunkHoldingARepositoryStayGuarded(t *testing.T) {
 		})
 	}
 }
+
+func reclaimItemAt(t *testing.T, path string) Reclaimable {
+	t.Helper()
+	report, err := ReclaimableItems(ReclaimOptions{Now: time.Now(), Dependencies: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range report.Items {
+		if item.Path == path {
+			return item
+		}
+	}
+	t.Fatalf("items %+v skipped %+v miss %s", report.Items, report.Skipped, path)
+	return Reclaimable{}
+}
+
+func TestReclaimRechecksRebuildabilityBeforeRemoving(t *testing.T) {
+	cases := map[string]func(t *testing.T, worktree string){
+		"tracked lockfile removed": func(t *testing.T, worktree string) {
+			mustGit(t, worktree, "rm", "-q", "pnpm-lock.yaml")
+		},
+		"install command removed": func(t *testing.T, worktree string) {
+			writeFile(t, filepath.Join(worktree, ".xwing-env.yaml"), "project: demo\n")
+			mustGit(t, worktree, "add", ".xwing-env.yaml")
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XWING_HOME", t.TempDir())
+			_, worktree := appInstallRepo(t, appInstallManifest, true)
+			modules := filepath.Join(worktree.Path, "node_modules")
+			item := reclaimItemAt(t, modules)
+			change(t, worktree.Path)
+			if err := Reclaim(item); err == nil {
+				t.Fatal("reclaim removed an install nothing can rebuild any more")
+			}
+			if _, err := os.Stat(filepath.Join(modules, ".pnpm", "pkg", "index.js")); err != nil {
+				t.Fatalf("install lost: %v", err)
+			}
+		})
+	}
+}
+
+func TestInstallsHoldingAnyRepositoryShapeStayGuarded(t *testing.T) {
+	shapes := map[string]func(t *testing.T, worktree, dir string){
+		"bare clone": func(t *testing.T, worktree, dir string) {
+			mustGit(t, worktree, "clone", "-q", "--bare", worktree, dir)
+		},
+		"mercurial repository": func(t *testing.T, _, dir string) {
+			writeTree(t, filepath.Join(dir, ".hg", "store", "data"), "history\n")
+		},
+		"jujutsu repository": func(t *testing.T, _, dir string) {
+			writeTree(t, filepath.Join(dir, ".jj", "repo", "store"), "history\n")
+		},
+	}
+	for name, make := range shapes {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XWING_HOME", t.TempDir())
+			_, worktree := appInstallRepo(t, appInstallManifest, true)
+			modules := filepath.Join(worktree.Path, "node_modules")
+			item := reclaimItemAt(t, modules)
+			make(t, worktree.Path, filepath.Join(modules, "tool"))
+			if err := Reclaim(item); err == nil {
+				t.Fatal("reclaim removed an install holding a repository")
+			}
+			if err := archiveDisposableFiles(worktree); err == nil {
+				t.Fatal("deletion would discard an install holding a repository")
+			}
+		})
+	}
+}
+
+func TestWorkspaceMembershipNeedsAPnpmLockfile(t *testing.T) {
+	s := ignoredDataFixture(t, "npm-root", "node_modules/\n", map[string]string{
+		".xwing-env.yaml":        appInstallManifest,
+		"setup.sh":               "npm ci\n",
+		"package.json":           "{}\n",
+		"package-lock.json":      "{}\n",
+		"pnpm-workspace.yaml":    "packages: [apps/*]\n",
+		"apps/site/package.json": "{}\n",
+	}, map[string]string{"apps/site/node_modules/my-lib/index.js": "mine\n"})
+	if err := archiveDisposableFiles(s.Repositories[0]); err == nil {
+		t.Fatal("deletion would discard a workspace install no pnpm lockfile rebuilds")
+	}
+}
+
+func TestDeletionKeepsDisposableDataHoldingARepository(t *testing.T) {
+	cases := map[string]struct {
+		ignore  string
+		tracked map[string]string
+		nested  string
+	}{
+		"built-in output name": {ignore: "dist/\n", nested: "dist/tool"},
+		"declared generated directory": {
+			ignore:  "gen/\n",
+			tracked: map[string]string{".xwing-env.yaml": "project: demo\ngenerated: [gen]\n"},
+			nested:  "gen/tool",
+		},
+	}
+	for name, tc := range cases {
+		for shape, make := range map[string]func(t *testing.T, worktree, dir string){
+			"git": func(t *testing.T, _, dir string) { nestedRepository(t, dir) },
+			"bare": func(t *testing.T, worktree, dir string) {
+				mustGit(t, worktree, "clone", "-q", "--bare", worktree, dir)
+			},
+		} {
+			t.Run(name+"/"+shape, func(t *testing.T) {
+				s := ignoredDataFixture(t, "nested", tc.ignore, tc.tracked, nil)
+				worktree := s.Repositories[0].Path
+				make(t, worktree, filepath.Join(worktree, tc.nested))
+				if err := archiveDisposableFiles(s.Repositories[0]); err == nil {
+					t.Fatal("deletion would discard a repository inside disposable data")
+				}
+				s = archiveFullTreeForTest(t, s.ID)
+				if l := AssessLifecycle(s, time.Now().Add(AutoDeleteAfter+time.Hour)); l.Eligible() {
+					t.Fatalf("lifecycle = %+v, want deletion blocked", l)
+				}
+				if _, err := DeleteSession("id:"+s.ID, s.ID, false); err == nil {
+					t.Fatal("deletion discarded a nested repository")
+				}
+			})
+		}
+	}
+}

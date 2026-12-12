@@ -326,8 +326,10 @@ directory whose lockfile is tracked. Every other `node_modules` tree it finds is
 listed as skipped with the reason: nothing rebuilds it, its lockfile is missing
 or untracked, the repository cannot be read, Git does not ignore the whole
 directory or tracks a file in it under any letter case, or a symlink or another
-repository lies between it and its worktree. Removal repeats those checks and
-also keeps an install holding a nested repository. A candidate
+repository lies between it and its worktree. Removal repeats every check
+against the worktree as it is then, so a lockfile or install command removed
+since the report keeps the install, and it also keeps an install holding a
+repository of any kind named above. A candidate
 tool tree whose environment no longer exists is always reported, because no
 command resolves a launcher from it.
 
@@ -603,7 +605,9 @@ Inside a worktree, deletion accepts these paths only when Git ignores them:
 - Managed `node_modules` directories for declared dependencies.
 - App-owned `node_modules` directories beside a tracked `package.json`, under
   a tracked npm or pnpm lockfile root covered by a valid `commands.install`.
-  Nested packages must match a tracked `pnpm-workspace.yaml` package pattern.
+  Nested packages must match a tracked `pnpm-workspace.yaml` package pattern
+  under a tracked `pnpm-lock.yaml`; an npm lockfile root covers only its own
+  `node_modules`.
   Exclusions apply. Only literal paths and single-level `*` patterns qualify.
   Unsupported patterns, invalid workspace declarations,
   hidden fixtures, symlinks and directories containing tracked paths stay guarded.
@@ -620,6 +624,11 @@ Inside a worktree, deletion accepts these paths only when Git ignores them:
   without globs, `..`, absolute paths or backslashes. The declaration covers the
   directory's contents, while siblings under an ignored parent stay protected.
   No install command is required. See [project configuration](project-config.md).
+
+None of these paths may hold a repository (a `.git` directory or file, a bare
+Git repository, or Mercurial, Jujutsu, Subversion, Bazaar, Darcs, Pijul or
+Fossil metadata): one that does blocks deletion as unrecognized data, whichever
+rule would otherwise discard it.
 
 For example, an installer that creates an empty completion marker can declare:
 

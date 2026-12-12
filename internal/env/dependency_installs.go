@@ -3,9 +3,9 @@ package env
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wingstack-dev/xwing/internal/projectenv"
@@ -100,6 +100,9 @@ func disposableInstall(root, modules string) error {
 		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 			return fmt.Errorf("a symlink or file leads to it")
 		}
+		if repositoryAt(current) {
+			return fmt.Errorf("another repository lies between it and its worktree")
+		}
 	}
 	top, err := git(modules, "rev-parse", "--show-toplevel")
 	canonical, rootErr := filepath.EvalSymlinks(root)
@@ -120,22 +123,18 @@ func disposableInstall(root, modules string) error {
 }
 
 // removeInstall deletes an install after proving again, immediately before
-// removal, that it is disposable and holds no nested repository.
-func removeInstall(root, modules string) error {
-	if err := disposableInstall(root, modules); err != nil {
-		return fmt.Errorf("keep %s: %w", modules, err)
+// removal and against the worktree as it is now, that a declared dependency or
+// the install command still rebuilds it and that it holds no repository.
+func removeInstall(repo RepositoryState, modules string) error {
+	installs, skipped := rebuildableInstalls(repo)
+	if reason, ok := skipped[modules]; ok {
+		return fmt.Errorf("keep %s: %s", modules, reason)
 	}
-	nested := filepath.WalkDir(modules, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.Name() == ".git" {
-			return fmt.Errorf("keep %s: it holds a nested repository at %s", modules, path)
-		}
-		return nil
-	})
-	if nested != nil {
-		return nested
+	if !slices.Contains(installs, modules) {
+		return fmt.Errorf("keep %s: no config.yaml dependency or .xwing-env.yaml install command rebuilds it any more", modules)
+	}
+	if holdsNestedRepo(modules) {
+		return fmt.Errorf("keep %s: it holds a repository", modules)
 	}
 	return os.RemoveAll(modules)
 }

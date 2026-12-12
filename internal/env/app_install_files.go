@@ -40,6 +40,10 @@ func appDisposablePaths(repo RepositoryState, tracked map[string]bool) (map[stri
 			if !root.AppInstall || !trackedInstallFile(repo.Path, filepath.ToSlash(lock), tracked) || err != nil || !filepath.IsLocal(rel) {
 				continue
 			}
+			// safety: only a pnpm lockfile records a pnpm workspace's packages.
+			if rel != "." && root.Manager != "pnpm" {
+				continue
+			}
 			if !installWorkspacePackage(repo.Path, root.Path, rel, tracked) || !plainInstallDirectory(repo.Path, modules, tracked) {
 				continue
 			}

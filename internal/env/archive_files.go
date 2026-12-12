@@ -121,7 +121,7 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 		info, err := os.Lstat(full)
 		outputs[relative] = err == nil && info.Mode().IsRegular() && !trackedPaths[relative] && deleteContained(repo.Path, full, false) == nil && gitIgnores(repo.Path, full)
 	}
-	var sourceSymlinks []string
+	var sourceSymlinks, disposable []string
 	paths := strings.Split(string(ignored), "\x00")
 	for _, entry := range paths {
 		if entry == "" {
@@ -136,6 +136,7 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 			if err := checkDeclaredOutput(repo, relative, outputs); err != nil {
 				return nil, err
 			}
+			disposable = append(disposable, relative)
 			continue
 		}
 		appGenerated := false
@@ -146,6 +147,7 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 			}
 		}
 		if appGenerated || managed[relative] || disposableName(entry) {
+			disposable = append(disposable, relative)
 			continue
 		}
 		if allowSourceSymlinks && canonicalSource != "" && isSourceSymlink(repo.Path, relative, canonicalSource) {
@@ -153,6 +155,13 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 			continue
 		}
 		return nil, fmt.Errorf("%s contains unrecognized ignored data: %q; move or remove it before deletion", repo.Name, entry)
+	}
+	// safety: no rebuild recreates another repository, so every disposable path
+	// is searched for one. perf: the walk runs last, after every cheaper check.
+	for _, relative := range disposable {
+		if holdsNestedRepo(filepath.Join(repo.Path, relative)) {
+			return nil, fmt.Errorf("%s contains a repository inside ignored data: %q; move or remove it before deletion", repo.Name, relative)
+		}
 	}
 	return sourceSymlinks, nil
 }

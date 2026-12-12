@@ -127,7 +127,8 @@ With --dependencies, reclaim also lists each node_modules tree it found but
 leaves alone, with the reason: no declaration or install command rebuilds it,
 its lockfile is missing or untracked, the repository cannot be read, Git does
 not ignore the whole directory or tracks a file in it, or a symlink or another
-repository lies between it and its worktree.
+repository lies between it and its worktree. Removal repeats every check
+against the worktree as it is then and keeps an install holding a repository.
 
 Sizes count the blocks deletion frees, not file lengths. Files with further hard
 links count only when every link is reclaimed, and a pnpm virtual store on the

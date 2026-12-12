@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -123,7 +122,7 @@ func canSnapshotWorktree(repo RepositoryState) ([]string, bool) {
 		return nil, false
 	}
 	for _, modules := range installs {
-		if installHasNestedRepo(modules) {
+		if holdsNestedRepo(modules) {
 			return nil, false
 		}
 	}
@@ -136,22 +135,6 @@ func canSnapshotWorktree(repo RepositoryState) ([]string, bool) {
 	}
 	sort.Strings(links)
 	return links, true
-}
-
-func installHasNestedRepo(modules string) bool {
-	found := false
-	_ = filepath.WalkDir(modules, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			found = true
-			return filepath.SkipAll
-		}
-		if entry.Name() == ".git" {
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found
 }
 
 func allUntrackedSerializable(repoPath string) bool {

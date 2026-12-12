@@ -716,7 +716,7 @@ func Reclaim(item Reclaimable) error {
 	}
 	switch item.Kind {
 	case ReclaimDependencies:
-		return removeInstall(item.repo.Path, item.Path)
+		return removeInstall(item.repo, item.Path)
 	case ReclaimBuildOutput, ReclaimJunk:
 		if err := outputDirectoryKept(item.repo, item.Path); err != nil {
 			return fmt.Errorf("keep %s: %w", item.Path, err)
