@@ -30,6 +30,7 @@ What does **not** belong here:
 
 ## [Unreleased]
 
+- **env:** `env delete` refuses a snapshot archive whose source repository exists but cannot be inspected, instead of skipping the check that its archived commits are on a branch.
 - **env:** `env reclaim --apply`, junk removal and the storage pass measure each item again immediately before removing it and keep one that changed after the report or can no longer be read in full, so a file written between the report and removal survives.
 - **env:** Reclaim, junk removal and deletion keep a build output or junk directory that lies inside another repository nested in the worktree, such as `vendor/dist` beside `vendor/.git`, and check again before removing it. Previously an outer repository that ignored `vendor/` let reclaim remove the nested repository's tracked files.
 - **env:** `env gc` deletes an archive only after it has been quiet for the whole of `maintenance.delete_archive_after_days`: an activity-log event other than agent presence, or a file deletion would remove changed inside that window, restarts the wait, and an activity log or file it cannot read in full keeps the archive. Previously only the archive time counted, so a capture written into an old archive's `.scratch` was deleted with it.

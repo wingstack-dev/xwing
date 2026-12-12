@@ -212,3 +212,34 @@ func TestReclaimKeepsStorageWrittenAfterTheReport(t *testing.T) {
 		t.Fatalf("report %+v and junk %+v miss some of %v", report.Items, junk, want)
 	}
 }
+
+func TestDeletionKeepsASnapshotWhoseSourceCannotBeInspected(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads unreadable directories")
+	}
+	s := remoteArchiveFixture(t, "hidden-source")
+	archived, err := ArchiveSession(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !archived.Repositories[0].ArchiveSnapshot {
+		t.Fatal("fixture did not archive as a snapshot")
+	}
+	evidence := filepath.Join(SessionEvidencePath(s.ID), "report.md")
+	writeTree(t, evidence, "evidence\n")
+	parent := filepath.Dir(archived.Repositories[0].Source)
+	if err := os.Chmod(parent, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
+
+	if report, err := DeleteSession("id:"+s.ID, s.ID, false); err == nil || report.Deleted {
+		t.Fatalf("delete = %+v %v, want refusal", report, err)
+	}
+	if _, err := os.Stat(evidence); err != nil {
+		t.Fatalf("deletion removed evidence before failing: %v", err)
+	}
+	if _, err := InspectDeleteSession("id:" + s.ID); err != nil {
+		t.Fatalf("archive record lost: %v", err)
+	}
+}

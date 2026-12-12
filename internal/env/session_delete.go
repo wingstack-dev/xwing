@@ -183,6 +183,10 @@ func previewDelete(s Session, scope deleteScope) DeleteReport {
 				if !scope.allowsOrphan(repo.Path, w.fingerprint) {
 					block(fmt.Errorf("%s; preserve them or use --discard-work to discard them", w.Orphaned))
 				}
+			} else if err != nil {
+				// safety: an uninspectable source can be neither checked for the
+				// archived commits nor told apart from a missing one.
+				block(fmt.Errorf("inspect %s source %s: %w", repo.Name, repo.Source, err))
 			}
 			if !discard && repo.ArchiveDirty {
 				block(fmt.Errorf("%s has uncommitted or untracked work in its archive snapshot; restore it or use --discard-work to discard it", repo.Name))
