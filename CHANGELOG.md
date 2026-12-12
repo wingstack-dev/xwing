@@ -30,6 +30,7 @@ What does **not** belong here:
 
 ## [Unreleased]
 
+- **config:** The new `maintenance.disposable_ignored` lists exact repository-relative directories this machine's tools regenerate, such as `.t3/caches`. Archive and deletion treat each as disposable where Git ignores it and it holds no tracked path under any letter case, symlink or repository; data beside it stays protected.
 - **env:** Deletion and `env reclaim --dependencies` keep a dependency install, declared output or generated directory that holds a repository of any common version control system, not only a `.git` entry. Reclaim repeats the full rebuildability check immediately before removing an install, so a lockfile or install command removed since the report keeps it. A root `package-lock.json` beside a `pnpm-workspace.yaml` no longer makes workspace packages' installs disposable.
 - **env:** `env reclaim` and `env maintain` keep a build output or junk directory that holds a tracked file under any letter case or a repository of any common version control system, including a bare Git repository, and check both again, along with whether Git still ignores it, immediately before removing it.
 - **env:** A snapshot archive whose worktree removal fails partway keeps its snapshot instead of discarding it, so untracked files Git already removed are not lost; the error says how to finish the removal before restoring.

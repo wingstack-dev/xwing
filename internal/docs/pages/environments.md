@@ -454,7 +454,14 @@ maintenance:
   container_prefixes: [pg-, sw-pg-]
   free_space_warn_gb: 20   # off unless set
   free_space_path: /mnt/c
+  disposable_ignored: [.t3/caches, .weave/caches]  # none unless set
 ```
+
+`disposable_ignored` names repository-relative directories that tools on this
+machine regenerate. Archive and deletion treat each as disposable in every
+repository where Git ignores it, it holds no tracked path under any letter case,
+no symlink and no repository, and no symlink leads to it; other data beside it
+stays protected.
 
 ## Automatic archiving and deletion
 
@@ -611,6 +618,8 @@ Inside a worktree, deletion accepts these paths only when Git ignores them:
   Exclusions apply. Only literal paths and single-level `*` patterns qualify.
   Unsupported patterns, invalid workspace declarations,
   hidden fixtures, symlinks and directories containing tracked paths stay guarded.
+- Directories listed in `maintenance.disposable_ignored` in `~/.xwing/config.yaml`,
+  under the rules described for that setting.
 - Exact files declared in `commands.install.outputs` in a tracked application
   manifest. Paths are relative to the manifest directory, regardless of the
   command's `dir`. Each output must be an untracked regular empty file contained
