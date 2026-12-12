@@ -30,6 +30,8 @@ What does **not** belong here:
 
 ## [Unreleased]
 
+- **env:** The timer `env maintain --install-timer` installs no longer passes `--defer-when-busy`, which kept a continuously busy machine from ever running its pass; it relies on the low CPU and idle I/O priority it already sets. Reinstall the timer to pick this up. `--defer-when-busy` stays available for manual runs.
+
 - **info:** Agent guidance describes Xwing commands and contracts using the documentation shipped with the tool.
 
 - **init:** Install shell navigation in `~/.zshrc` for zsh or `~/.bashrc` for Bash, preserving an existing `~/.zshrc_profile` for zsh. Report the selected file and show how to reload it after changing the source export or shell loader.

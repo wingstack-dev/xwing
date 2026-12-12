@@ -210,6 +210,12 @@ func TestMaintainTimerPathKeepsOnlyXwingGoDockerAndSystemDirs(t *testing.T) {
 	if gc < 0 || pass < gc {
 		t.Fatalf("service does not run gc, tolerating its failure, before the pass:\n%s", service)
 	}
+	if strings.Contains(service, "--defer-when-busy") || !strings.Contains(service, "Nice=10") || !strings.Contains(service, "IOSchedulingClass=idle") {
+		t.Fatalf("scheduled pass must run at low priority instead of deferring:\n%s", service)
+	}
+	if strings.Contains(maintainAgentScript, "--defer-when-busy") {
+		t.Fatalf("launchd agent defers its pass: %s", maintainAgentScript)
+	}
 	if got := timerPath("/usr/local/bin/xwing", "", "/usr/bin"); got != "/usr/local/bin:/usr/bin:/bin" {
 		t.Fatalf("timer PATH without go = %q", got)
 	}

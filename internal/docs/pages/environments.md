@@ -416,7 +416,11 @@ followed by the pass every `interval_hours`: on Linux as a systemd user timer
 whose first run is 15 minutes after it starts, and on macOS as the launchd agent
 `~/Library/LaunchAgents/xwing-maintain.plist`, whose first run is one interval
 after it loads and whose last run's output is in
-`~/.xwing/maintain-scheduled.log`. gc keeps every held, running, dirty or
+`~/.xwing/maintain-scheduled.log`. Both run at low CPU priority with idle
+(Linux) or background (macOS) I/O priority and never defer, so a machine that is
+always busy still gets its pass; `--defer-when-busy` remains for manual runs. The
+detached pass that commands start still defers while the host is busy. gc keeps
+every held, running, dirty or
 unpushed environment and every archive whose repository is gone.
 `--remove-timer` removes either.
 

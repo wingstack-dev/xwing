@@ -86,7 +86,8 @@ One pass, safe to repeat:
               anonymous volumes; running ones are only listed.
 
 When no scheduled timer is installed, Xwing also runs the pass in the background
-at lowered CPU and I/O priority, never delaying the command, after commands that
+at lowered CPU and I/O priority, never delaying the command and deferring while
+the host is busy, after commands that
 add disk (env set, create, add, attach, adopt, exec, refresh, repair; tool
 install; app install, build, test, run) once maintenance.interval_hours have
 passed or the Go cache has likely outgrown its limit. A lock keeps one pass at a
@@ -120,14 +121,17 @@ Flags:
   --dry-run           report sizes and what a pass would remove, changing nothing
   --prune-containers  remove the stopped leftover containers
   --defer-when-busy   exit 0 without running when host load is high or Sparkwing
-                      reports admitted or queued work (used by scheduled passes)
+                      reports admitted or queued work, and run at lowered CPU
+                      and I/O priority otherwise (used by background passes)
   --install-timer     schedule env gc --apply followed by this pass: a systemd
                       user timer on Linux, first 15 minutes after it starts, or
                       a launchd agent on macOS, first one interval after it
-                      loads, then every interval_hours. gc keeps every held,
-                      running or dirty environment, and never deletes an
-                      archive whose repository is gone. The agent writes the
-                      last run to ~/.xwing/maintain-scheduled.log.
+                      loads, then every interval_hours. Both run at low CPU and
+                      idle or background I/O priority and never defer, so a
+                      machine that is always busy still gets its pass. gc keeps
+                      every held, running or dirty environment, and never
+                      deletes an archive whose repository is gone. The agent
+                      writes the last run to ~/.xwing/maintain-scheduled.log.
   --remove-timer      stop and remove that timer or agent
   -o <fmt>            output format: pretty|json|plain (json when piped)
 
@@ -857,8 +861,8 @@ Description=xwing disk maintenance
 Type=oneshot
 Nice=10
 IOSchedulingClass=idle
-ExecStart=-"%s" env gc --apply --defer-when-busy -o plain
-ExecStart="%s" env maintain --defer-when-busy -o plain
+ExecStart=-"%s" env gc --apply -o plain
+ExecStart="%s" env maintain -o plain
 %s`, exe, exe, envLines)
 	timer = fmt.Sprintf(`# Installed by xwing env maintain --install-timer
 [Unit]

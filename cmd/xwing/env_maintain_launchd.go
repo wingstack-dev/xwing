@@ -16,7 +16,7 @@ import (
 
 // maintainAgentScript runs gc before the pass and keeps only the last run's
 // output, so the log never grows. Paths arrive as arguments, never as script text.
-const maintainAgentScript = `xwing="$1"; log="$2"; { "$xwing" env gc --apply --defer-when-busy -o plain; "$xwing" env maintain --defer-when-busy -o plain; } >"$log" 2>&1`
+const maintainAgentScript = `xwing="$1"; log="$2"; { "$xwing" env gc --apply -o plain; "$xwing" env maintain -o plain; } >"$log" 2>&1`
 
 func maintainAgentPath() (string, error) {
 	home, err := os.UserHomeDir()
