@@ -171,7 +171,7 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 	// safety: no rebuild recreates another repository, so every disposable path
 	// is searched for one. perf: the walk runs last, after every cheaper check.
 	for _, relative := range disposable {
-		if holdsNestedRepo(filepath.Join(repo.Path, relative)) {
+		if full := filepath.Join(repo.Path, relative); holdsNestedRepo(full) || repositoryBetween(repo.Path, full) {
 			return nil, fmt.Errorf("%s contains a repository inside ignored data: %q; move or remove it before deletion", repo.Name, relative)
 		}
 	}
@@ -306,6 +306,18 @@ func repositoryEntry(parent, name string, dir bool) bool {
 	objects, objectsErr := os.Stat(filepath.Join(parent, "objects"))
 	refs, refsErr := os.Stat(filepath.Join(parent, "refs"))
 	return objectsErr == nil && objects.IsDir() && refsErr == nil && refs.IsDir()
+}
+
+// repositoryBetween reports whether a directory strictly between the worktree
+// root and path is a repository, whose files are its own work even where the
+// outer repository ignores them.
+func repositoryBetween(root, path string) bool {
+	for dir := filepath.Dir(path); dir != root && pathInside(dir, root); dir = filepath.Dir(dir) {
+		if repositoryAt(dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // repositoryAt reports whether dir itself is a working copy or a bare Git

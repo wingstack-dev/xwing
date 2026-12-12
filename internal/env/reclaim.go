@@ -277,7 +277,9 @@ func ignoredDirs(root string, names, skip map[string]bool, scan *storageScan) []
 				continue
 			}
 			path := filepath.Join(dir, entry.Name())
-			if skip[path] {
+			// safety: another repository's files are its own work, whatever the
+			// outer repository ignores.
+			if skip[path] || repositoryAt(path) {
 				continue
 			}
 			if names[entry.Name()] && gitIgnores(root, path) {
@@ -334,6 +336,8 @@ func outputDirectoryKeptWith(root, dir string, tracked map[string]bool, ignored 
 		return fmt.Errorf("it holds tracked files")
 	case holdsNestedRepo(dir):
 		return fmt.Errorf("it holds a repository")
+	case repositoryBetween(root, dir):
+		return fmt.Errorf("it lies inside another repository")
 	}
 	return nil
 }

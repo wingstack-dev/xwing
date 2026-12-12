@@ -30,6 +30,7 @@ What does **not** belong here:
 
 ## [Unreleased]
 
+- **env:** Reclaim, junk removal and deletion keep a build output or junk directory that lies inside another repository nested in the worktree, such as `vendor/dist` beside `vendor/.git`, and check again before removing it. Previously an outer repository that ignored `vendor/` let reclaim remove the nested repository's tracked files.
 - **env:** `env gc` deletes an archive only after it has been quiet for the whole of `maintenance.delete_archive_after_days`: an activity-log event other than agent presence, or a file deletion would remove changed inside that window, restarts the wait, and an activity log or file it cannot read in full keeps the archive. Previously only the archive time counted, so a capture written into an old archive's `.scratch` was deleted with it.
 - **env:** A Git ignore check that fails, rather than answering, keeps the worktree or archive it was judging. Previously a failed check could count an ignored directory holding the only copy of its data as nothing to keep.
 - **env:** Deletion and `env reclaim --dependencies` keep a dependency install, declared output or generated directory that holds a repository of any common version control system, not only a `.git` entry. Reclaim repeats the full rebuildability check immediately before removing an install, so a lockfile or install command removed since the report keeps it. A root `package-lock.json` beside a `pnpm-workspace.yaml` no longer makes workspace packages' installs disposable.

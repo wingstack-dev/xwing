@@ -353,3 +353,50 @@ func TestBatchedIgnoreCheckStillFindsUnrecognizedDataAmongOutputs(t *testing.T) 
 		})
 	}
 }
+
+func TestReclaimKeepsOutputInsideANestedRepositoryAboveIt(t *testing.T) {
+	s := ignoredDataFixture(t, "vendored", "vendor/\n", nil, map[string]string{"vendor/dist/app.js": "committed\n"})
+	worktree := s.Repositories[0].Path
+	vendor := filepath.Join(worktree, "vendor")
+	mustGit(t, vendor, "init", "-q")
+	mustGit(t, vendor, "add", "dist/app.js")
+	mustGit(t, vendor, "commit", "-q", "-m", "vendored build")
+	writeFile(t, filepath.Join(vendor, "dist", "app.js"), "uncommitted edit\n")
+	dist, junk := filepath.Join(vendor, "dist"), filepath.Join(vendor, ".tmp")
+	writeTree(t, filepath.Join(junk, "notes.md"), "draft\n")
+	mustGit(t, vendor, "add", "-f", ".tmp/notes.md")
+	past := time.Now().Add(-2 * time.Hour)
+	for _, dir := range []string{dist, junk} {
+		_ = filepath.Walk(dir, func(path string, _ os.FileInfo, _ error) error { return os.Chtimes(path, past, past) })
+	}
+
+	report, err := ReclaimableItems(ReclaimOptions{Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range report.Items {
+		if pathInside(item.Path, vendor) || item.Path == vendor {
+			t.Fatalf("reclaim offers %s inside a nested repository", item.Path)
+		}
+	}
+	items, err := JunkItems(time.Now(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if pathInside(item.Path, vendor) {
+			t.Fatalf("junk removal offers %s inside a nested repository", item.Path)
+		}
+	}
+	for _, item := range []Reclaimable{
+		{SessionID: s.ID, Kind: ReclaimBuildOutput, Path: dist, repo: s.Repositories[0]},
+		{SessionID: s.ID, Kind: ReclaimJunk, Path: junk, repo: s.Repositories[0]},
+	} {
+		if err := Reclaim(item); err == nil {
+			t.Fatalf("reclaim removed %s inside a nested repository", item.Path)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(dist, "app.js")); err != nil || string(got) != "uncommitted edit\n" {
+		t.Fatalf("tracked work lost: %q %v", got, err)
+	}
+}

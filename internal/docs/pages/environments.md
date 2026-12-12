@@ -317,8 +317,10 @@ A directory is build output when its name is one Xwing recognizes as generated
 and the repository also ignores it, so a tracked directory sharing that name is
 never a candidate. One holding a tracked file under any letter case or a
 repository (a `.git` directory or file, a bare Git repository, or Mercurial,
-Jujutsu, Subversion, Bazaar, Darcs, Pijul or Fossil metadata) is kept, and
-removal checks all of that again. `--dependencies` additionally reports each `node_modules` tree
+Jujutsu, Subversion, Bazaar, Darcs, Pijul or Fossil metadata) is kept, as is
+one inside another repository nested in the worktree, whose files are that
+repository's work even where the outer repository ignores them. Removal checks
+all of that again. `--dependencies` additionally reports each `node_modules` tree
 that a `config.yaml` dependency or the repository's `.xwing-env.yaml` `install`
 command rebuilds from a lockfile that remains; `xwing env repair` or `xwing app
 install` reinstalls it. An install command owns the trees under its working
