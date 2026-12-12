@@ -278,3 +278,43 @@ func TestArchiveDeletionCountsChangesSoonAfterArchiving(t *testing.T) {
 		})
 	}
 }
+
+func TestReclaimSeesASubSecondChangeAfterTheReport(t *testing.T) {
+	s := ignoredDataFixture(t, "sub-second", "dist/\n.tmp/\n", nil, map[string]string{"dist/app.js": "built\n", ".tmp/old.txt": "old\n"})
+	worktree := s.Repositories[0].Path
+	then := time.Now().Add(-48 * time.Hour).Truncate(time.Second).Add(100 * time.Millisecond)
+	files := map[string]string{filepath.Join(worktree, "dist"): "app.js", filepath.Join(worktree, ".tmp"): "old.txt"}
+	for dir := range files {
+		_ = filepath.Walk(dir, func(path string, _ os.FileInfo, _ error) error { return os.Chtimes(path, then, then) })
+	}
+	report, err := ReclaimableItems(ReclaimOptions{Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	junk, err := JunkItems(time.Now(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, item := range append(report.Items, junk...) {
+		name, ok := files[item.Path]
+		if !ok {
+			continue
+		}
+		found[item.Path] = true
+		file := filepath.Join(item.Path, name)
+		later := then.Add(300 * time.Millisecond)
+		if err := os.Chtimes(file, later, later); err != nil {
+			t.Fatal(err)
+		}
+		if err := Reclaim(item); err == nil {
+			t.Fatalf("reclaim removed %s although %s changed 300 ms after the report", item.Path, file)
+		}
+		if err := os.Chtimes(file, then, then); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(found) != len(files) {
+		t.Fatalf("report %+v and junk %+v miss some of %v", report.Items, junk, files)
+	}
+}

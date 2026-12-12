@@ -36,7 +36,7 @@ func JunkItems(now time.Time, quiet time.Duration) ([]Reclaimable, error) {
 					items = append(items, Reclaimable{
 						SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
 						Kind: ReclaimJunk, Path: path, Bytes: stats.bytes + hardlinks{}.claim(stats.linked),
-						Modified: stats.newest.UTC().Format(time.RFC3339), repo: repo,
+						Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats, repo: repo,
 					})
 				}
 			}
