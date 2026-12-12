@@ -200,7 +200,35 @@ func AssessLifecycle(s Session, now time.Time) Lifecycle {
 }
 
 func assessLifecycle(s Session, now time.Time, discardOrphans bool) Lifecycle {
-	l := ScheduleLifecycle(s, now)
+	return assessScheduled(s, ScheduleLifecycle(s, now), discardOrphans)
+}
+
+// AssessStorageDelete reports what keeps an archive from deletion when storage
+// is over budget: every guard automatic deletion applies, without waiting for
+// maintenance.delete_archive_after_days, and an archive made or used within
+// protect of now. Archives whose repository is gone stay blocked.
+func AssessStorageDelete(s Session, now time.Time, protect time.Duration) Lifecycle {
+	l := Lifecycle{Action: LifecycleDelete, Due: true}
+	switch {
+	case s.Status != "archived":
+		l.block(BlockedOther, "environment is not archived")
+	case storageProtected(s, now.Add(-protect)):
+		l.block(BlockedOther, "environment was archived or used within maintenance.storage_protect_hours")
+	}
+	if len(l.Blockers) > 0 {
+		return l
+	}
+	return assessScheduled(s, l, false)
+}
+
+// storageProtected reports whether s was archived or active after before, or
+// records no readable archive time.
+func storageProtected(s Session, before time.Time) bool {
+	archivedAt, err := time.Parse(time.RFC3339Nano, s.ArchivedAt)
+	return err != nil || archivedAt.After(before) || LastActivity(s).After(before)
+}
+
+func assessScheduled(s Session, l Lifecycle, discardOrphans bool) Lifecycle {
 	if len(l.Blockers) > 0 {
 		return l
 	}
@@ -469,4 +497,46 @@ func AutoArchiveSession(ref string, now time.Time) (Session, error) {
 	}
 	defer r.Release()
 	return r.AutoArchive(now)
+}
+
+// StorageDeletionOrder lists archives the storage budget may consider for
+// deletion, least recently active first, leaving out any archived or active
+// within protect so an archive is never deleted in the pass that made it.
+func StorageDeletionOrder(now time.Time, protect time.Duration) ([]Session, error) {
+	_, archived, _, err := ScanEnvironments()
+	if err != nil {
+		return nil, err
+	}
+	before := now.Add(-protect)
+	type aged struct {
+		session  Session
+		activity time.Time
+	}
+	var candidates []aged
+	for _, s := range archived {
+		if !storageProtected(s, before) {
+			candidates = append(candidates, aged{s, LastActivity(s)})
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if !candidates[i].activity.Equal(candidates[j].activity) {
+			return candidates[i].activity.Before(candidates[j].activity)
+		}
+		return candidates[i].session.ID < candidates[j].session.ID
+	})
+	order := make([]Session, len(candidates))
+	for i, c := range candidates {
+		order[i] = c.session
+	}
+	return order, nil
+}
+
+// ArchiveStorageBytes measures the bytes deleting an archive frees: files
+// whose every hard link lies inside it.
+func ArchiveStorageBytes(s Session) int64 {
+	bytes, _, err := measureClaimedStorage(sessionStorageRoot(s), hardlinks{})
+	if err != nil {
+		return 0
+	}
+	return bytes
 }

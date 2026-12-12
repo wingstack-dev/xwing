@@ -384,9 +384,15 @@ recently used; only storage modified within `maintenance.storage_protect_hours` 
 orphaned candidates largest first until storage
 holds 80% of the limit or no eligible items remain; if storage is still above
 80%, it archives the oldest idle, unheld, untouched environments in place
-(dehydrating snapshottable worktrees) until below target or none remain.
-Dependency installs require
-`xwing env reclaim --dependencies`. When part of the storage cannot be read, the
+(dehydrating snapshottable worktrees) until below target or none remain. If
+storage is still above 80%, it deletes archives, least recently active first,
+until below target or none remain. An archive qualifies only when it passes
+every automatic deletion guard below, however recently it was archived, and
+was neither archived nor active within `storage_protect_hours`; that age is
+checked again under the environment's lock immediately before deletion. Each
+deletion is listed in the report and the maintenance log. Dependency installs
+require `xwing env reclaim --dependencies`. When part of the storage cannot be
+read, the
 total counts what was read: a total already over the limit still runs reclaim,
 and one below it is reported as `limit state unknown` and reclaims only
 completed command scratch. `--dry-run` reports planned sizes and counts

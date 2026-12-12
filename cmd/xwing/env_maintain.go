@@ -60,7 +60,9 @@ One pass, safe to repeat:
               in place (dehydrating snapshottable worktrees while preserving
               modified/untracked files, .exchange, .scratch, and .evidence)
               until storage holds 80% of the limit or no eligible environments
-              remain.
+              remain; if still above target, delete archives least recently
+              active first, only those that pass every env gc deletion guard,
+              however recently archived. Each deletion is listed in the report.
               Every environment qualifies, however recently used; only storage
               and environments untouched for maintenance.storage_protect_hours
               (default 24) are touched.
@@ -161,6 +163,7 @@ type maintainReport struct {
 	StorageMax int64
 	Junk       []env.Reclaimable
 	JunkBytes  int64
+	Deletions  []storageDeletion
 	Idle       []env.IdleEnvironment
 	Containers []env.Container
 	Removed    map[string]bool
@@ -303,10 +306,18 @@ func runMaintenanceWithBusyCheck(ctx context.Context, limits config.Maintenance,
 		report.Junk = append(report.Junk, item)
 		report.JunkBytes += item.Bytes
 	}
-	trim, err := env.TrimStorage(now, report.StorageMax, report.StorageMax*4/5, time.Duration(limits.StorageProtectHours)*time.Hour, opts.DryRun)
+	storageTarget, protect := report.StorageMax*4/5, time.Duration(limits.StorageProtectHours)*time.Hour
+	trim, err := env.TrimStorage(now, report.StorageMax, storageTarget, protect, opts.DryRun)
 	report.Storage = &trim
 	if err != nil {
 		warn("storage: %v", err)
+	}
+	if trim.Before > report.StorageMax && trim.After > storageTarget {
+		var failures []error
+		report.Deletions, failures = trimStorageByDeleting(now, storageTarget, protect, opts.DryRun, &trim)
+		for _, failure := range failures {
+			warn("storage: %v", failure)
+		}
 	}
 
 	var idleUnreadable []env.Unreadable
@@ -361,6 +372,62 @@ func runMaintenanceWithBusyCheck(ctx context.Context, limits config.Maintenance,
 		}
 	}
 	return report
+}
+
+// storageDeletion is an archive the storage budget deleted, or would delete
+// in a dry run.
+type storageDeletion struct {
+	Kind      string `json:"kind"`
+	SessionID string `json:"session_id"`
+	Number    int    `json:"number,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Path      string `json:"path"`
+	Bytes     int64  `json:"bytes"`
+	Deleted   bool   `json:"deleted"`
+}
+
+// trimStorageByDeleting deletes archives, least recently active first, until
+// storage reaches target. Only archives that pass every automatic deletion
+// guard qualify, whatever maintenance.delete_archive_after_days says, and none
+// archived or active within protect.
+func trimStorageByDeleting(now time.Time, target int64, protect time.Duration, dryRun bool, trim *env.StorageTrim) ([]storageDeletion, []error) {
+	order, err := env.StorageDeletionOrder(now, protect)
+	if err != nil {
+		return nil, []error{err}
+	}
+	var deletions []storageDeletion
+	var failures []error
+	for _, s := range order {
+		if trim.After <= target {
+			break
+		}
+		if !env.AssessStorageDelete(s, now, protect).Eligible() {
+			continue
+		}
+		d := storageDeletion{Kind: "storage_delete", SessionID: s.ID, Number: s.Number, Name: s.Name, Path: env.SessionStoragePath(s), Bytes: env.ArchiveStorageBytes(s)}
+		if !dryRun {
+			if err := deleteArchiveForStorage(s, now, protect); err != nil {
+				failures = append(failures, fmt.Errorf("delete #%03d: %w", s.Number, err))
+				continue
+			}
+			d.Deleted = true
+		}
+		trim.After = max(trim.After-d.Bytes, 0)
+		trim.Deleted++
+		deletions = append(deletions, d)
+	}
+	return deletions, failures
+}
+
+func deleteArchiveForStorage(s env.Session, now time.Time, protect time.Duration) error {
+	_, err := deleteEnvironment(s, s.ID, func() (env.DeleteReport, error) {
+		return env.PreviewDelete("id:"+s.ID, false)
+	}, func(r *env.Retirement) error {
+		return r.CheckStorageDelete(now, protect)
+	}, func(r *env.Retirement) (env.DeleteReport, error) {
+		return r.StorageDelete(now, protect)
+	})
+	return err
 }
 
 func defaultMaintainBusyCheck(ctx context.Context) string {
@@ -478,6 +545,9 @@ func printMaintainReport(w io.Writer, r maintainReport, out string) error {
 		for _, item := range r.Junk {
 			records = append(records, item)
 		}
+		for _, d := range r.Deletions {
+			records = append(records, d)
+		}
 		for _, e := range r.Idle {
 			records = append(records, idleRecord{"idle", e})
 		}
@@ -520,6 +590,10 @@ func printMaintainReport(w io.Writer, r maintainReport, out string) error {
 		if !s.Measured {
 			size, after = "at least "+size, "at least "+after
 		}
+		deleted := ""
+		if s.Deleted > 0 {
+			deleted = fmt.Sprintf(", %s %d archives", would("deleted", "would delete"), s.Deleted)
+		}
 		switch {
 		case s.Removed == 0 && s.Archived == 0 && s.Before <= r.StorageMax && !s.Measured:
 			fmt.Fprintf(w, "storage\t%s\tlimit state unknown: %s could not be measured; limit %s\t%s\n",
@@ -527,12 +601,15 @@ func printMaintainReport(w io.Writer, r maintainReport, out string) error {
 		case s.Removed == 0 && s.Archived == 0 && s.Before <= r.StorageMax:
 			fmt.Fprintf(w, "storage\t%s\twithin limit %s\t%s\n", size, humanBytes(r.StorageMax), strings.Join(s.Dirs, ", "))
 		case s.Archived > 0:
-			fmt.Fprintf(w, "storage\t%s -> %s\t%s %d of %d items, %s %d environments; limit %s\t%s\n", size, after,
-				would("removed", "would remove"), s.Removed, s.Items, would("archived", "would archive"), s.Archived, humanBytes(r.StorageMax), strings.Join(s.Dirs, ", "))
+			fmt.Fprintf(w, "storage\t%s -> %s\t%s %d of %d items, %s %d environments%s; limit %s\t%s\n", size, after,
+				would("removed", "would remove"), s.Removed, s.Items, would("archived", "would archive"), s.Archived, deleted, humanBytes(r.StorageMax), strings.Join(s.Dirs, ", "))
 		default:
-			fmt.Fprintf(w, "storage\t%s -> %s\t%s %d of %d items; limit %s\t%s\n", size, after,
-				would("removed", "would remove"), s.Removed, s.Items, humanBytes(r.StorageMax), strings.Join(s.Dirs, ", "))
+			fmt.Fprintf(w, "storage\t%s -> %s\t%s %d of %d items%s; limit %s\t%s\n", size, after,
+				would("removed", "would remove"), s.Removed, s.Items, deleted, humanBytes(r.StorageMax), strings.Join(s.Dirs, ", "))
 		}
+	}
+	for _, d := range r.Deletions {
+		fmt.Fprintf(w, "storage\t%s archive #%03d %s\t%s\t%s\n", would("deleted", "would delete"), d.Number, d.Name, humanBytes(d.Bytes), d.Path)
 	}
 	junk := append([]env.Reclaimable(nil), r.Junk...)
 	sort.Slice(junk, func(i, j int) bool { return junk[i].Bytes > junk[j].Bytes })
