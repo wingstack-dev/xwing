@@ -331,3 +331,25 @@ func TestDeletionKeepsDisposableDataHoldingARepository(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchedIgnoreCheckStillFindsUnrecognizedDataAmongOutputs(t *testing.T) {
+	files := map[string]string{"pkg049/secret/key": "secret\n", "notes dir/secret/key": "secret\n"}
+	for i := range 100 {
+		files[filepath.Join("pkg"+string(rune('0'+i/10))+string(rune('0'+i%10)), "dist", "x")] = "x\n"
+	}
+	for _, unrecognized := range []string{"pkg049/secret", "notes dir/secret"} {
+		t.Run(unrecognized, func(t *testing.T) {
+			only := map[string]string{}
+			for path, body := range files {
+				if !strings.Contains(path, "secret") || strings.HasPrefix(path, unrecognized+"/") {
+					only[path] = body
+				}
+			}
+			s := ignoredDataFixture(t, "batched", "dist/\nsecret/\n", nil, only)
+			err := archiveDisposableFiles(s.Repositories[0])
+			if err == nil || !strings.Contains(err.Error(), unrecognized) {
+				t.Fatalf("deletion check = %v, want %s reported", err, unrecognized)
+			}
+		})
+	}
+}

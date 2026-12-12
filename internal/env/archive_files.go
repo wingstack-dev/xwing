@@ -1,9 +1,11 @@
 package env
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -129,15 +131,22 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 	}
 	var sourceSymlinks, disposable []string
 	paths := strings.Split(string(ignored), "\x00")
+	var dirs []string
+	for _, entry := range paths {
+		if relative, dir := strings.CutSuffix(entry, "/"); dir {
+			dirs = append(dirs, relative)
+		}
+	}
+	ignoredDirs := gitIgnoredSet(repo.Path, dirs)
 	for _, entry := range paths {
 		if entry == "" {
 			continue
 		}
+		relative, dir := strings.CutSuffix(entry, "/")
 		// safety: a non-ignored container is only listed because its ignored children are, and they appear on their own lines.
-		if strings.HasSuffix(entry, "/") && !gitIgnores(repo.Path, filepath.Join(repo.Path, entry)) {
+		if dir && !ignoredDirs[relative] {
 			continue
 		}
-		relative := strings.TrimSuffix(entry, "/")
 		if declaredOutputPath(relative, outputs) {
 			if err := checkDeclaredOutput(repo, relative, outputs); err != nil {
 				return nil, err
@@ -170,6 +179,33 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 		}
 	}
 	return sourceSymlinks, nil
+}
+
+// gitIgnoredSet reports which repository-relative paths Git ignores, asking
+// one git check-ignore for all of them. When that run fails, as it does for a
+// path beyond a symlink, each path is asked on its own.
+func gitIgnoredSet(repoPath string, relatives []string) map[string]bool {
+	ignored := map[string]bool{}
+	if len(relatives) == 0 {
+		return ignored
+	}
+	command := gitenv.CommandContext(gitContext(), repoPath, "check-ignore", "-z", "--stdin")
+	command.WaitDelay = gitWaitDelay
+	command.Stdin = strings.NewReader(strings.Join(relatives, "\x00") + "\x00")
+	out, err := command.Output()
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+		for _, relative := range relatives {
+			ignored[relative] = gitIgnores(repoPath, filepath.Join(repoPath, relative))
+		}
+		return ignored
+	}
+	for _, relative := range strings.Split(string(out), "\x00") {
+		if relative != "" {
+			ignored[relative] = true
+		}
+	}
+	return ignored
 }
 
 // machineDisposablePaths reads maintenance.disposable_ignored, the
