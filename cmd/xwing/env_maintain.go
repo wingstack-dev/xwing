@@ -119,7 +119,6 @@ Configure limits in ~/.xwing/config.yaml:
     container_prefixes: [pg-, sw-pg-]
     free_space_warn_gb: 20       # off unless set
     free_space_path: /mnt/c
-    disposable_ignored: [.t3/caches] # ignored directories this machine regenerates
 
 Flags:
   --dry-run           report sizes and what a pass would remove, changing nothing

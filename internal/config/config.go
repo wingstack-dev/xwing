@@ -82,11 +82,6 @@ type Maintenance struct {
 	FreeSpaceWarnGB int `yaml:"free_space_warn_gb,omitempty" json:"free_space_warn_gb,omitempty"`
 	// FreeSpacePath is an absolute path on the filesystem the warning measures.
 	FreeSpacePath string `yaml:"free_space_path,omitempty" json:"free_space_path,omitempty"`
-	// DisposableIgnored names repository-relative directories, such as
-	// .t3/caches, that this machine's tools regenerate. Archive and deletion
-	// treat them as disposable when Git ignores them, they hold no tracked
-	// path, symlink or repository, and no symlink leads to them.
-	DisposableIgnored []string `yaml:"disposable_ignored,omitempty" json:"disposable_ignored,omitempty"`
 }
 
 // WithDefaults fills every unset field.

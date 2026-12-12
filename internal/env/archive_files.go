@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/wingstack-dev/xwing/internal/config"
 	"github.com/wingstack-dev/xwing/internal/gitenv"
 )
 
@@ -119,11 +118,6 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 	for _, relative := range []string{".sparkwing/.tools", ".sparkwing/cache", ".sparkwing/jobs/.sparkwing/cache"} {
 		outputs[relative] = plainGeneratedDirectory(repo.Path, relative, trackedPaths)
 	}
-	for _, relative := range machineDisposablePaths() {
-		if _, declared := outputs[relative]; !declared {
-			outputs[relative] = !holdsTrackedFile(relative, trackedPaths) && plainGeneratedDirectory(repo.Path, relative, trackedPaths)
-		}
-	}
 	for _, relative := range []string{".sparkwing/.resolved.mod", ".sparkwing/.resolved.sum"} {
 		full := filepath.Join(repo.Path, relative)
 		info, err := os.Lstat(full)
@@ -206,25 +200,6 @@ func gitIgnoredSet(repoPath string, relatives []string) map[string]bool {
 		}
 	}
 	return ignored
-}
-
-// machineDisposablePaths reads maintenance.disposable_ignored, the
-// repository-relative directories this machine's tools regenerate. An
-// unreadable config recognizes none, so it can only keep more.
-func machineDisposablePaths() []string {
-	cfg, err := config.Load()
-	if err != nil {
-		return nil
-	}
-	var paths []string
-	for _, raw := range cfg.Maintenance.DisposableIgnored {
-		clean := path.Clean(strings.TrimSpace(filepath.ToSlash(raw)))
-		if clean == "." || !filepath.IsLocal(filepath.FromSlash(clean)) {
-			continue
-		}
-		paths = append(paths, clean)
-	}
-	return paths
 }
 
 func plainGeneratedDirectory(repoPath, relative string, tracked map[string]bool) bool {
