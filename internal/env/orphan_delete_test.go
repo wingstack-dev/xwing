@@ -160,11 +160,9 @@ func TestAutoDeleteRechecksAStaleGCDecision(t *testing.T) {
 			if err := os.RemoveAll(s.Repositories[0].Source); err != nil {
 				t.Fatal(err)
 			}
-			archivedAt, err := time.Parse(time.RFC3339Nano, s.ArchivedAt)
-			if err != nil {
-				t.Fatal(err)
-			}
-			due := archivedAt.Add(AutoDeleteAfter)
+			// A full window after the fixture's writes, so only the change below,
+			// judged by the orphan recheck, can stale the decision.
+			due := time.Now().Add(AutoDeleteAfter + time.Hour)
 			scan := assessLifecycle(s, due, true)
 			if !scan.Eligible() || len(scan.Orphaned) != 1 {
 				t.Fatalf("scan = %+v, want an eligible orphan", scan)
@@ -203,11 +201,9 @@ func TestAutoDeleteKeepsAWorktreeOrphanedAfterTheScan(t *testing.T) {
 	if err := os.RemoveAll(first); err != nil {
 		t.Fatal(err)
 	}
-	archivedAt, err := time.Parse(time.RFC3339Nano, s.ArchivedAt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	due := archivedAt.Add(AutoDeleteAfter)
+	// A full window after the fixture's writes, so only the orphan recheck can
+	// refuse the late orphan.
+	due := time.Now().Add(AutoDeleteAfter + time.Hour)
 	scan := assessLifecycle(s, due, true)
 	if !scan.Eligible() || len(scan.Orphaned) != 1 {
 		t.Fatalf("scan = %+v, want one approved orphan", scan)

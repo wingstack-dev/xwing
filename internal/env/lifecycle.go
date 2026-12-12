@@ -339,29 +339,20 @@ func deleteBlockers(s Session, l *Lifecycle, now time.Time, discardOrphans bool)
 	}
 }
 
-// archiveSettleTime bounds how long archiving may keep writing into an
-// archive after recording its archive time.
-const archiveSettleTime = time.Hour
-
 // archiveQuiet reports why an archive due for deletion has not been quiet for
 // the whole of maintenance.delete_archive_after_days before now: it recorded
 // an event other than agent presence, or a file deletion would remove changed,
 // inside that window. Archive time alone misses work written into an archive
-// after it was made. An activity log or tree it cannot read in full keeps the
-// archive. perf: it walks the archive, so it runs after every other check.
+// after it was made. Archiving's own writes, which land just after the
+// archive time, count too, so they can hold an archive up to the time
+// archiving took beyond its due time. An activity log or tree it cannot read
+// in full keeps the archive. perf: it walks the archive, so it runs after every other check.
 func archiveQuiet(s Session, now time.Time) error {
 	deleteAfter, err := AutoDeleteAfterDuration()
 	if err != nil {
 		return err
 	}
 	since := now.Add(-deleteAfter)
-	// Archiving writes the archive after stamping its time, so changes in the
-	// hour that follows belong to the archive rather than to later work.
-	if archivedAt, err := time.Parse(time.RFC3339Nano, s.ArchivedAt); err != nil {
-		return fmt.Errorf("archive time is not recorded")
-	} else if settled := archivedAt.Add(archiveSettleTime); since.Before(settled) {
-		since = settled
-	}
 	events, err := ReadEvents(s.ID, since, 0)
 	if err != nil {
 		return fmt.Errorf("its activity log cannot be read in full, so recent activity cannot be ruled out: %w", err)

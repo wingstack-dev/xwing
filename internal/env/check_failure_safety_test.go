@@ -246,3 +246,35 @@ func TestArchiveKeepsAnIgnoredDirectoryNamedLikeAPathspec(t *testing.T) {
 		t.Fatalf("archive lost the only copy: %q %v", got, err)
 	}
 }
+
+func TestArchiveDeletionCountsChangesSoonAfterArchiving(t *testing.T) {
+	cases := map[string]func(t *testing.T, s Session, at time.Time){
+		"capture": func(t *testing.T, s Session, at time.Time) {
+			path := filepath.Join(SessionStoragePath(s), EnvScratchDirName, "capture.png")
+			writeTree(t, path, "only copy\n")
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"event": func(t *testing.T, s Session, at time.Time) {
+			appendEventLine(t, s.ID, `{"type":"hold.released","at":"`+at.UTC().Format(time.RFC3339Nano)+`"}`+"\n")
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := archiveFullTreeForTest(t, remoteArchiveFixture(t, "soon-after").ID)
+			archivedAt, err := time.Parse(time.RFC3339Nano, s.ArchivedAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			change(t, s, archivedAt.Add(20*time.Minute))
+			now := archivedAt.Add(AutoDeleteAfter + 10*time.Minute)
+			if l := AssessLifecycle(s, now); l.Eligible() {
+				t.Fatalf("lifecycle = %+v, want a change 20 minutes after archiving to hold the archive", l)
+			}
+			if err := autoDelete(t, s, now); err == nil {
+				t.Fatal("gc deleted an archive inside the retention window of a change made after archiving")
+			}
+		})
+	}
+}

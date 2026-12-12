@@ -487,8 +487,10 @@ The archive must also have been quiet for the whole window: an activity-log
 event other than `agent.session` presence, or a file deletion would remove
 (in `.scratch`, `.exchange`, a worktree, `.state` or the environment's evidence)
 whose modification time falls inside the last
-`delete_archive_after_days`, restarts the wait, and gc names it. Changes in the
-hour after the archive time are archiving's own writes and do not count. An
+`delete_archive_after_days`, restarts the wait, and gc names it. Archiving's
+own writes count as well, so an archive can outlast its due time by as long as
+archiving took. A file copied in with its old modification time preserved, as
+`cp -p` or `rsync -a` do, is not seen as recent. An
 activity log
 or file Xwing cannot read in full keeps the archive, as does any Git check that
 fails rather than answering. gc repeats every check under the environment's lock
