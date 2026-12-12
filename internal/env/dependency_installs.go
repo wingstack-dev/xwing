@@ -158,7 +158,7 @@ func dropArchivedInstalls(s Session) {
 		installs, _ := rebuildableInstalls(repo)
 		dropped := false
 		for _, path := range installs {
-			if Reclaim(Reclaimable{SessionID: s.ID, Kind: ReclaimDependencies, Path: path, root: repo.Path}) == nil {
+			if Reclaim(Reclaimable{SessionID: s.ID, Kind: ReclaimDependencies, Path: path, repo: repo}) == nil {
 				dropped = true
 			}
 		}

@@ -101,7 +101,8 @@ Five kinds are reported:
 
   build-output      a directory named for generated content that the repository
                     also ignores, so a tracked directory sharing the name is
-                    never a candidate
+                    never a candidate; one holding a tracked file or a
+                    repository is kept, and removal checks again
   scratch           a direct child of .exchange outside the handoff-owned
                     envelopes, receipts, and artifacts directories
   command-scratch   a completed owned env exec --scratch scope; active and

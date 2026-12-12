@@ -235,7 +235,7 @@ func TestReclaimSkipsADependencyReachedThroughASymlink(t *testing.T) {
 	if len(report.Skipped) != 1 || !strings.Contains(report.Skipped[0].Reason, "symlink") {
 		t.Fatalf("skipped = %+v, want the symlinked dependency named", report.Skipped)
 	}
-	if err := Reclaim(Reclaimable{SessionID: session.ID, Kind: ReclaimDependencies, Path: filepath.Join(session.Repositories[0].Path, "linked", "node_modules"), root: session.Repositories[0].Path}); err == nil {
+	if err := Reclaim(Reclaimable{SessionID: session.ID, Kind: ReclaimDependencies, Path: filepath.Join(session.Repositories[0].Path, "linked", "node_modules"), repo: session.Repositories[0]}); err == nil {
 		t.Fatal("reclaim removed a dependency reached through a symlink")
 	}
 	if _, err := os.Stat(authored); err != nil {
@@ -276,7 +276,7 @@ func TestReclaimSkipsADependencyInsideANestedRepository(t *testing.T) {
 	if len(report.Skipped) != 1 || !strings.Contains(report.Skipped[0].Reason, "another repository") {
 		t.Fatalf("skipped = %+v, want the nested repository named", report.Skipped)
 	}
-	if err := Reclaim(Reclaimable{SessionID: session.ID, Kind: ReclaimDependencies, Path: filepath.Join(inner, "node_modules"), root: session.Repositories[0].Path}); err == nil {
+	if err := Reclaim(Reclaimable{SessionID: session.ID, Kind: ReclaimDependencies, Path: filepath.Join(inner, "node_modules"), repo: session.Repositories[0]}); err == nil {
 		t.Fatal("reclaim removed a dependency inside a nested repository")
 	}
 	if _, err := os.Stat(staged); err != nil {

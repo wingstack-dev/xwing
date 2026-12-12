@@ -217,3 +217,52 @@ func checkDeclaredOutput(repo RepositoryState, relative string, outputs map[stri
 	}
 	return nil
 }
+
+// holdsNestedRepo reports whether dir is or holds another repository,
+// someone's work that no rebuild recreates. A tree it cannot fully read counts.
+func holdsNestedRepo(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(current string, entry fs.DirEntry, err error) error {
+		if err != nil || repositoryEntry(filepath.Dir(current), entry.Name(), entry.IsDir()) {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+// repositoryMarkers name where version control systems keep a working copy's
+// history or its link to one: a .git directory or worktree file, and the
+// metadata of Mercurial, Jujutsu, Subversion, Bazaar, Darcs, Pijul and Fossil.
+var repositoryMarkers = map[string]bool{
+	".git": true, ".hg": true, ".jj": true, ".svn": true, ".bzr": true,
+	"_darcs": true, ".pijul": true, ".fslckout": true, "_FOSSIL_": true,
+}
+
+// repositoryEntry reports whether the entry name inside parent is repository
+// metadata: a marker, or the HEAD file of a bare Git repository, which sits
+// beside its objects and refs directories.
+func repositoryEntry(parent, name string, dir bool) bool {
+	if repositoryMarkers[name] {
+		return true
+	}
+	if name != "HEAD" || dir {
+		return false
+	}
+	objects, objectsErr := os.Stat(filepath.Join(parent, "objects"))
+	refs, refsErr := os.Stat(filepath.Join(parent, "refs"))
+	return objectsErr == nil && objects.IsDir() && refsErr == nil && refs.IsDir()
+}
+
+// repositoryAt reports whether dir itself is a working copy or a bare Git
+// repository.
+func repositoryAt(dir string) bool {
+	for name := range repositoryMarkers {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			return true
+		}
+	}
+	info, err := os.Lstat(filepath.Join(dir, "HEAD"))
+	return err == nil && repositoryEntry(dir, "HEAD", info.IsDir())
+}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ignoredDataFixture commits ignore rules and tracked files to a pushed
@@ -101,5 +102,108 @@ func TestSnapshotArchiveKeepsItsSnapshotWhenWorktreeRemovalFailsPartway(t *testi
 		if ref := mustGit(t, repo.Source, "for-each-ref", "--format=%(refname)", repo.ArchiveRef); strings.TrimSpace(ref) != repo.ArchiveRef {
 			t.Fatalf("kept snapshot lost its archive ref %s", repo.ArchiveRef)
 		}
+	}
+}
+
+// nestedRepository commits a file in a new repository at dir that no remote
+// holds, the way a tool's checkout or a hand-made clone would sit there.
+func nestedRepository(t *testing.T, dir string) {
+	t.Helper()
+	writeTree(t, filepath.Join(dir, "work.txt"), "local only\n")
+	mustGit(t, dir, "init", "-q")
+	mustGit(t, dir, "add", "work.txt")
+	mustGit(t, dir, "commit", "-q", "-m", "local only")
+}
+
+func TestBuildOutputReclaimKeepsTrackedFilesAndRechecksBeforeRemoving(t *testing.T) {
+	s := ignoredDataFixture(t, "build", "dist/\n", map[string]string{"dist/keep.txt": "tracked\n"}, map[string]string{"dist/app.js": "built\n"})
+	worktree := s.Repositories[0].Path
+	writeFile(t, filepath.Join(worktree, "dist", "keep.txt"), "edited, not committed\n")
+	report, err := ReclaimableItems(ReclaimOptions{Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range report.Items {
+		if item.Path == filepath.Join(worktree, "dist") {
+			t.Fatalf("reclaim offers %s, which holds a tracked file", item.Path)
+		}
+	}
+
+	fresh := ignoredDataFixture(t, "build-later", "out/\n", nil, map[string]string{"out/app.js": "built\n"})
+	out := filepath.Join(fresh.Repositories[0].Path, "out")
+	report, err = ReclaimableItems(ReclaimOptions{Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var item *Reclaimable
+	for i := range report.Items {
+		if report.Items[i].Path == out {
+			item = &report.Items[i]
+		}
+	}
+	if item == nil {
+		t.Fatalf("items %+v miss %s", report.Items, out)
+	}
+	writeFile(t, filepath.Join(out, "notes.md"), "now tracked\n")
+	mustGit(t, fresh.Repositories[0].Path, "add", "-f", "out/notes.md")
+	if err := Reclaim(*item); err == nil {
+		t.Fatal("reclaim removed build output that now holds a tracked file")
+	}
+	if _, err := os.Stat(filepath.Join(out, "notes.md")); err != nil {
+		t.Fatalf("tracked file lost: %v", err)
+	}
+}
+
+func TestBuildOutputAndJunkHoldingARepositoryStayGuarded(t *testing.T) {
+	shapes := map[string]func(t *testing.T, worktree, dir string){
+		"git repository": func(t *testing.T, _, dir string) { nestedRepository(t, dir) },
+		"bare clone": func(t *testing.T, worktree, dir string) {
+			mustGit(t, worktree, "clone", "-q", "--bare", worktree, dir)
+		},
+		"mercurial repository": func(t *testing.T, _, dir string) {
+			writeTree(t, filepath.Join(dir, ".hg", "store", "data"), "history\n")
+		},
+	}
+	for name, make := range shapes {
+		t.Run(name, func(t *testing.T) {
+			s := ignoredDataFixture(t, "repo-output", "dist/\n.tmp/\n", nil, nil)
+			worktree := s.Repositories[0].Path
+			dist, junk := filepath.Join(worktree, "dist"), filepath.Join(worktree, ".tmp")
+			make(t, worktree, filepath.Join(dist, "tool"))
+			make(t, worktree, filepath.Join(junk, "tool"))
+			past := time.Now().Add(-2 * time.Hour)
+			for _, dir := range []string{dist, junk} {
+				_ = filepath.Walk(dir, func(path string, _ os.FileInfo, _ error) error {
+					return os.Chtimes(path, past, past)
+				})
+			}
+			report, err := ReclaimableItems(ReclaimOptions{Now: time.Now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range report.Items {
+				if item.Path == dist {
+					t.Fatalf("reclaim offers %s, which holds a repository", dist)
+				}
+			}
+			items, err := JunkItems(time.Now(), time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range items {
+				if item.Path == junk {
+					t.Fatalf("junk removal offers %s, which holds a repository", junk)
+				}
+			}
+			// A stale plan made before the repository appeared is refused too.
+			for _, item := range []Reclaimable{
+				{SessionID: s.ID, Kind: ReclaimBuildOutput, Path: dist, repo: s.Repositories[0]},
+				{SessionID: s.ID, Kind: ReclaimJunk, Path: junk, repo: s.Repositories[0]},
+			} {
+				if err := Reclaim(item); err == nil {
+					t.Fatalf("reclaim removed %s holding a repository", item.Path)
+				}
+			}
+		})
 	}
 }

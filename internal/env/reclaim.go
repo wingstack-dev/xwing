@@ -93,9 +93,9 @@ type Reclaimable struct {
 	// caller can keep storage a build touched recently.
 	Modified string `json:"modified,omitempty"`
 	stats    treeStats
-	// root is the worktree a dependencies item belongs to, which removal
-	// rechecks it against.
-	root string
+	// repo is the worktree a dependencies, build output or junk item belongs
+	// to, which removal rechecks it against.
+	repo RepositoryState
 }
 
 // ReclaimOptions selects which environments a pass considers.
@@ -223,12 +223,12 @@ func repoReclaimables(s Session, repo RepositoryState, idleDays int, withDeps bo
 	}
 	names := maps.Clone(outputDirs)
 	maps.Copy(names, scratchDirs)
-	for _, path := range ignoredDirs(root, names, declared, scan) {
+	for _, path := range removableOutputDirs(repo, ignoredDirs(root, names, declared, scan)) {
 		if stats, ok := scan.stats(path); ok && !stats.newest.After(before) {
 			items = append(items, Reclaimable{
 				SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
 				Kind: ReclaimBuildOutput, Path: path, Bytes: stats.bytes + scan.links.claim(stats.linked), IdleDays: idleDays,
-				Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats,
+				Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats, repo: repo,
 			})
 		}
 	}
@@ -244,7 +244,7 @@ func repoReclaimables(s Session, repo RepositoryState, idleDays int, withDeps bo
 			items = append(items, Reclaimable{
 				SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
 				Kind: ReclaimDependencies, Path: modules, Bytes: stats.bytes + scan.links.claim(stats.linked), IdleDays: idleDays,
-				Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats, root: repo.Path,
+				Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats, repo: repo,
 			})
 		}
 	}
@@ -290,6 +290,63 @@ func ignoredDirs(root string, names, skip map[string]bool, scan *storageScan) []
 	}
 	walk(root, 0)
 	return found
+}
+
+// removableOutputDirs keeps the ignored output directories that hold no
+// tracked file under any letter case and no repository. A worktree whose
+// tracked files cannot be read keeps them all.
+func removableOutputDirs(repo RepositoryState, dirs []string) []string {
+	if len(dirs) == 0 {
+		return nil
+	}
+	tracked, err := trackedFiles(repo)
+	if err != nil {
+		return nil
+	}
+	var removable []string
+	for _, dir := range dirs {
+		if outputDirectoryKeptWith(repo.Path, dir, tracked, true) == nil {
+			removable = append(removable, dir)
+		}
+	}
+	return removable
+}
+
+// outputDirectoryKept reports, from the worktree as it is now, why removing
+// the ignored output directory dir could lose work.
+func outputDirectoryKept(repo RepositoryState, dir string) error {
+	tracked, err := trackedFiles(repo)
+	if err != nil {
+		return err
+	}
+	return outputDirectoryKeptWith(repo.Path, dir, tracked, gitIgnores(repo.Path, dir))
+}
+
+func outputDirectoryKeptWith(root, dir string, tracked map[string]bool, ignored bool) error {
+	relative, err := filepath.Rel(root, dir)
+	switch {
+	case err != nil || !filepath.IsLocal(relative):
+		return fmt.Errorf("it lies outside its worktree")
+	case !ignored:
+		return fmt.Errorf("Git no longer ignores it")
+	case holdsTrackedFile(filepath.ToSlash(relative), tracked):
+		return fmt.Errorf("it holds tracked files")
+	case holdsNestedRepo(dir):
+		return fmt.Errorf("it holds a repository")
+	}
+	return nil
+}
+
+// holdsTrackedFile reports whether Git tracks relative or anything under it,
+// under any letter case.
+func holdsTrackedFile(relative string, tracked map[string]bool) bool {
+	prefix := strings.ToLower(relative)
+	for file := range tracked {
+		if lower := strings.ToLower(file); lower == prefix || strings.HasPrefix(lower, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func insideAny(path string, items []Reclaimable) bool {
@@ -651,11 +708,19 @@ func Reclaim(item Reclaimable) error {
 	if item.Kind == ReclaimOrphanTool && environmentExists(item.SessionID) {
 		return fmt.Errorf("%s belongs to environment %s again", item.Path, item.SessionID)
 	}
-	if item.Kind == ReclaimDependencies {
-		if item.root == "" {
+	switch item.Kind {
+	case ReclaimDependencies, ReclaimBuildOutput, ReclaimJunk:
+		if item.repo.Path == "" {
 			return fmt.Errorf("%s names no worktree to check it against", item.Path)
 		}
-		return removeInstall(item.root, item.Path)
+	}
+	switch item.Kind {
+	case ReclaimDependencies:
+		return removeInstall(item.repo.Path, item.Path)
+	case ReclaimBuildOutput, ReclaimJunk:
+		if err := outputDirectoryKept(item.repo, item.Path); err != nil {
+			return fmt.Errorf("keep %s: %w", item.Path, err)
+		}
 	}
 	return os.RemoveAll(item.Path)
 }

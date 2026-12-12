@@ -73,8 +73,9 @@ One pass, safe to repeat:
               scratch is reclaimed.
               Dependency installs require env reclaim --dependencies.
   junk        remove .lintcache, .lint-cache, .golangci-cache, .tmp and
-              .claude-scratch from environment worktrees when Git ignores them and
-              nothing in them changed for an hour.
+              .claude-scratch from environment worktrees when Git ignores them,
+              they hold no tracked file or repository, and nothing in them
+              changed for an hour.
   pnpm store  at most once a week during an idle non-dry-run pass, run
               pnpm store prune when pnpm is installed and no pnpm process is
               running.

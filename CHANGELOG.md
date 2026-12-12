@@ -30,6 +30,7 @@ What does **not** belong here:
 
 ## [Unreleased]
 
+- **env:** `env reclaim` and `env maintain` keep a build output or junk directory that holds a tracked file under any letter case or a repository of any common version control system, including a bare Git repository, and check both again, along with whether Git still ignores it, immediately before removing it.
 - **env:** A snapshot archive whose worktree removal fails partway keeps its snapshot instead of discarding it, so untracked files Git already removed are not lost; the error says how to finish the removal before restoring.
 - **env:** When storage stays above its target after reclaim and archiving, `env maintain` deletes archives least recently active first, only those that pass every `env gc` deletion guard and that were neither archived nor active within `maintenance.storage_protect_hours`, and lists each deletion.
 - **env:** The timer `env maintain --install-timer` installs no longer passes `--defer-when-busy`, which kept a continuously busy machine from ever running its pass; it relies on the low CPU and idle I/O priority it already sets. Reinstall the timer to pick this up. `--defer-when-busy` stays available for manual runs.
