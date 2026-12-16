@@ -30,6 +30,7 @@ What does **not** belong here:
 
 ## [Unreleased]
 
+- **env:** `env gc` reports an inactive environment whose worktree is gone as blocked, naming the `xwing env prune` command that forgets it. Previously it listed such an environment as due, and `--apply` failed to archive it.
 - **env:** `env delete` refuses a snapshot archive whose source repository exists but cannot be inspected, instead of skipping the check that its archived commits are on a branch.
 - **env:** `env reclaim --apply`, junk removal and the storage pass measure each item again immediately before removing it and keep one that changed after the report, to the sub-second, or can no longer be read in full, so a file written between the report and removal survives, even within the same second.
 - **env:** Reclaim, junk removal and deletion keep a build output or junk directory that lies inside another repository nested in the worktree, such as `vendor/dist` beside `vendor/.git`, and check again before removing it. Previously an outer repository that ignored `vendor/` let reclaim remove the nested repository's tracked files.

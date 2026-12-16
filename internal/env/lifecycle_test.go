@@ -693,3 +693,15 @@ func TestReleasingAHoldLeftOnADeletedEnvironmentRecreatesNothing(t *testing.T) {
 		t.Fatalf("releasing a leftover hold recreated the environment root: %v", err)
 	}
 }
+
+func TestDueArchiveWithAMissingWorktreeIsBlocked(t *testing.T) {
+	s := remoteArchiveFixture(t, "gone")
+	worktree := s.Repositories[0].Path
+	if err := os.RemoveAll(worktree); err != nil {
+		t.Fatal(err)
+	}
+	l := AssessLifecycle(s, time.Now().Add(archiveWindow(t)+time.Hour))
+	if !l.Due || l.Eligible() || !strings.Contains(strings.Join(l.Blockers, "\n"), "xwing env prune "+worktree) {
+		t.Fatalf("missing worktree did not block archiving: %+v", l)
+	}
+}

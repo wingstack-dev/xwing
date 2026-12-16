@@ -217,6 +217,11 @@ func assessLifecycle(s Session, now time.Time, discardOrphans bool) Lifecycle {
 	if s.Status == "archived" {
 		deleteBlockers(s, &l, now, discardOrphans)
 	} else if l.Due && l.Action == LifecycleArchive {
+		for _, repo := range s.Repositories {
+			if _, err := os.Lstat(repo.Path); errors.Is(err, fs.ErrNotExist) {
+				l.block(BlockedOther, fmt.Sprintf("%s worktree is gone (%s); xwing env prune %s forgets it", repo.Name, repo.Path, repo.Path))
+			}
+		}
 		if _, err := archiveExtraEntries(s, SessionPath(s.ID)); err != nil {
 			l.block(BlockedOther, err.Error())
 		}
