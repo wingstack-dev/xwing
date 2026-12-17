@@ -35,8 +35,11 @@ func TestEnvReclaimRemovesNestedIgnoredDependencyFiles(t *testing.T) {
 		name              string
 		register, release []string
 	}{
-		{"hold", []string{"hold", "register", "--owner", "fixture", "--key", "reclaim", "--label", "Keep environment"},
-			[]string{"hold", "release", "--owner", "fixture", "--key", "reclaim"}},
+		{
+			"hold",
+			[]string{"hold", "register", "--owner", "fixture", "--key", "reclaim", "--label", "Keep environment"},
+			[]string{"hold", "release", "--owner", "fixture", "--key", "reclaim"},
+		},
 		{"pin", []string{"pin"}, []string{"unpin"}},
 	} {
 		t.Run(protection.name, func(t *testing.T) {
