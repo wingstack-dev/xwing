@@ -145,7 +145,7 @@ func TestTreelessSnapshotDetachedHeadPinsAndCleansRef(t *testing.T) {
 func TestTreelessSnapshotKeepsIgnoredWorkAndDropsCaches(t *testing.T) {
 	t.Setenv("XWING_HOME", filepath.Join(t.TempDir(), "xwing"))
 	source, _ := setupRemoteRepo(t)
-	writeFile(t, filepath.Join(source, ".gitignore"), "local.secret\n.repos/\nnode_modules/\n.turbo/\n.expo/\n.astro/\n.parcel-cache/\n")
+	writeFile(t, filepath.Join(source, ".gitignore"), "local.secret\n.repos/\n/apps/web/node_modules/\n.vite/\n.turbo/\n.expo/\n.astro/\n.parcel-cache/\n")
 	mustGit(t, source, "add", ".gitignore")
 	writeTree(t, filepath.Join(source, "apps", "web", "dist", "fixture.txt"), "tracked fixture\n")
 	mustGit(t, source, "add", "apps/web/dist/fixture.txt")
@@ -156,11 +156,11 @@ func TestTreelessSnapshotKeepsIgnoredWorkAndDropsCaches(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s := archiveFixture(t, source, mode)
 			worktree := s.Repositories[0].Path
-			kept := map[string]string{
+			retainedIgnored := map[string]string{
 				"apps/web/local.secret": "do not drop\n",
 				".repos/upstream/file":  "nested repository data\n",
 			}
-			for path, data := range kept {
+			for path, data := range retainedIgnored {
 				writeTree(t, filepath.Join(worktree, path), data)
 			}
 			mustGit(t, filepath.Join(worktree, ".repos/upstream"), "init", "-q")
@@ -184,19 +184,6 @@ func TestTreelessSnapshotKeepsIgnoredWorkAndDropsCaches(t *testing.T) {
 			if !repo.ArchiveSnapshot {
 				t.Fatal("worktree with retained ignored data should archive as a snapshot")
 			}
-			assertKept := func(root string) {
-				t.Helper()
-				for path, want := range kept {
-					if got, err := os.ReadFile(filepath.Join(root, path)); err != nil || string(got) != want {
-						t.Errorf("%s = %q, %v; want %q", path, got, err, want)
-					}
-				}
-				for _, path := range caches {
-					if _, err := os.Lstat(filepath.Join(root, path)); !os.IsNotExist(err) {
-						t.Errorf("archive retained %s: %v", path, err)
-					}
-				}
-			}
 			if _, err := os.Lstat(repo.Path); !os.IsNotExist(err) {
 				t.Fatalf("snapshot left a checked-out worktree: %v", err)
 			}
@@ -209,7 +196,16 @@ func TestTreelessSnapshotKeepsIgnoredWorkAndDropsCaches(t *testing.T) {
 				t.Fatal(err)
 			}
 			root := restored.Repositories[0].Path
-			assertKept(root)
+			for path, want := range retainedIgnored {
+				if got, err := os.ReadFile(filepath.Join(root, path)); err != nil || string(got) != want {
+					t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+				}
+			}
+			for _, path := range caches {
+				if _, err := os.Lstat(filepath.Join(root, path)); !os.IsNotExist(err) {
+					t.Errorf("archive retained %s: %v", path, err)
+				}
+			}
 			if _, err := os.Stat(filepath.Join(root, ".repos/upstream/.git/HEAD")); err != nil {
 				t.Fatalf("restored nested repository: %v", err)
 			}
@@ -217,6 +213,42 @@ func TestTreelessSnapshotKeepsIgnoredWorkAndDropsCaches(t *testing.T) {
 				t.Fatalf("tracked file = %q, %v; want tracked fixture", got, err)
 			}
 		})
+	}
+	t.Run("mixed install", testTreelessSnapshotKeepsTrackedAndUnignoredInstallFiles)
+}
+
+func testTreelessSnapshotKeepsTrackedAndUnignoredInstallFiles(t *testing.T) {
+	t.Setenv("XWING_HOME", filepath.Join(t.TempDir(), "xwing"))
+	source, _ := setupRemoteRepo(t)
+	tracked, untracked := "packages/demo/node_modules/tracked.js", "packages/demo/node_modules/notes.txt"
+	writeTree(t, filepath.Join(source, ".gitignore"), "packages/demo/node_modules/*\n!packages/demo/node_modules/notes.txt\n")
+	writeTree(t, filepath.Join(source, tracked), "original\n")
+	mustGit(t, source, "add", ".gitignore")
+	mustGit(t, source, "add", "-f", tracked)
+	mustGit(t, source, "commit", "-m", "track install fixture")
+	s := archiveFixture(t, source, "mixed-install")
+	root := s.Repositories[0].Path
+	writeFile(t, filepath.Join(root, tracked), "modified\n")
+	writeFile(t, filepath.Join(root, untracked), "untracked\n")
+	writeFile(t, filepath.Join(root, "packages/demo/node_modules/ignored.js"), "generated\n")
+	archived, err := ArchiveSession(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !archived.Repositories[0].ArchiveSnapshot {
+		t.Fatal("worktree with a mixed install should archive as a snapshot")
+	}
+	restored, err := RestoreSession(s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{tracked: "modified\n", untracked: "untracked\n"} {
+		if got, err := os.ReadFile(filepath.Join(restored.Repositories[0].Path, path)); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(restored.Repositories[0].Path, "packages/demo/node_modules/ignored.js")); !os.IsNotExist(err) {
+		t.Fatalf("archive retained ignored install file: %v", err)
 	}
 }
 

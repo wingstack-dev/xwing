@@ -196,6 +196,10 @@ func TestArchiveAndReclaimProtectTrackedInstallFiles(t *testing.T) {
 				if err != nil || string(got) != "unsaved edit\n" {
 					t.Fatalf("restored tracked file %s = %q, %v", rel, got, err)
 				}
+			} else if name == "directory not ignored" {
+				if err != nil || string(got) != "untracked work\n" {
+					t.Fatalf("restored untracked file %s = %q, %v", rel, got, err)
+				}
 			} else if !os.IsNotExist(err) {
 				t.Fatalf("archive kept disposable install file %s: %v", rel, err)
 			}

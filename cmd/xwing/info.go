@@ -340,7 +340,7 @@ environments in place after maintenance.archive_after_days (default 14) without 
 after maintenance.delete_archive_after_days (default 30) when every worktree is clean and every commit is on a remote.
 External holds (` + "`xwing env hold`" + `) and user pins (` + "`xwing env pin`" + `) block both and disk-pressure dehydration until released.
 ` + "`xwing env gc`" + ` previews both and explains what blocks them.
-Archiving snapshots worktrees in place, drops node_modules at any depth and known build caches, and preserves other ignored data for restore. It preserves ` + "`.scratch`" + `, ` + "`.exchange`" + `, and the ` + "`.evidence`" + ` symlink, and caps environment-owned evidence (` + "`xwing env evidence path`" + `) at 250 MiB by pruning raw media and archive blobs oldest-first; permanent deletion removes the environment root (including ` + "`.scratch`" + `) and its evidence directory without following symlinks.
+Archiving snapshots worktrees in place, drops ignored node_modules at any depth and known ignored build caches, and preserves other ignored data for restore. It preserves ` + "`.scratch`" + `, ` + "`.exchange`" + `, and the ` + "`.evidence`" + ` symlink, and caps environment-owned evidence (` + "`xwing env evidence path`" + `) at 250 MiB by pruning raw media and archive blobs oldest-first; permanent deletion removes the environment root (including ` + "`.scratch`" + `) and its evidence directory without following symlinks.
 
 ### Candidate install contract
 

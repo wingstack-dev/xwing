@@ -42,13 +42,13 @@ times, its newest activity-log event other than agent.session presence
 attached repository's HEAD. An agent running xwing inside the environment
 counts as activity; one that only inspects it from elsewhere does not. Archiving
 stops and removes owned candidate tools, then dehydrates the environment in
-place under ~/.xwing/envs/<number>. It drops node_modules at any depth and
-known build caches, protecting tracked files. Snapshots retain modified,
-untracked, and other ignored files. Extra root entries, .scratch, .exchange,
-.evidence, and undeclared .state/ children stay in place. Restore rehydrates
-those worktrees in place or moves a legacy archive from ~/.xwing/archives/<id>.
-Active commands, running managed apps, external holds (xwing env hold / pin),
-and undeclared worktrees/ children keep it active.
+place under ~/.xwing/envs/<number>. Snapshots drop ignored node_modules at any
+depth and known ignored build caches. Tracked files, non-ignored untracked
+files, other ignored data, and extra environment entries are preserved.
+Restore rehydrates those worktrees in place (or moves a legacy
+archive back from ~/.xwing/archives/<id>). Active commands, running managed
+apps, external holds (xwing env hold / pin), and undeclared worktrees/ children
+keep it active.
 
 An archived environment is due for permanent deletion after
 maintenance.delete_archive_after_days (default 30) since it was archived. Deletion uses the xwing env delete guards and additionally requires

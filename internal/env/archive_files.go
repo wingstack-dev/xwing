@@ -149,7 +149,8 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 		}
 		appGenerated := false
 		for parent := relative; parent != "."; parent = filepath.Dir(parent) {
-			if appManaged[parent] {
+			directory := parent != relative || strings.HasSuffix(entry, "/")
+			if appManaged[parent] || retainIgnored && directory && archiveCacheDir(filepath.Base(parent)) {
 				appGenerated = true
 				break
 			}
@@ -205,31 +206,31 @@ func pruneArchiveCaches(repo RepositoryState) error {
 		}
 		name := entry.Name()
 		relative, _ := filepath.Rel(repo.Path, full)
-		disposable := disposableName(name)
-		if entry.IsDir() {
-			switch name {
-			case "node_modules", ".vite", ".turbo", ".expo", ".astro", ".parcel-cache":
-				disposable = true
-			default:
-				disposable = outputDirs[name] || scratchDirs[name]
-			}
+		if !entry.IsDir() {
+			return nil
 		}
-		if disposable && (entry.IsDir() || entry.Type().IsRegular()) && !holdsTrackedFile(filepath.ToSlash(relative), tracked) {
+		if archiveCacheDir(name) && !holdsTrackedFile(filepath.ToSlash(relative), tracked) && gitIgnores(repo.Path, full) {
 			if err := deleteContained(repo.Path, full, false); err != nil {
 				return err
 			}
 			if err := os.RemoveAll(full); err != nil {
 				return err
 			}
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
+			return filepath.SkipDir
 		}
-		if entry.IsDir() && (name == ".git" || repositoryAt(full)) {
+		if name == ".git" || repositoryAt(full) {
 			return filepath.SkipDir
 		}
 		return nil
 	})
+}
+
+func archiveCacheDir(name string) bool {
+	switch name {
+	case "node_modules", ".vite", ".turbo", ".expo", ".astro", ".parcel-cache":
+		return true
+	}
+	return outputDirs[name] || scratchDirs[name]
 }
 
 func plainGeneratedDirectory(repoPath, relative string, tracked map[string]bool) bool {

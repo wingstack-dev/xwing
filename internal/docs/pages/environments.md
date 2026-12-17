@@ -108,8 +108,8 @@ and keeping `.scratch`, `.exchange`, and `.evidence` intact). Use `xwing switch
 --all` or `xwing env restore --session <id>` to rehydrate it in place; run
 `xwing env migrate [--dry-run]` once to move older `~/.xwing/archives/<id>`
 archives, flat `~/.xwing/evidence/<id>` directories, and `~/evidence` project
-directories into the consolidated layout. Archiving drops `node_modules` at any
-depth and known build caches, protecting Git-tracked files. Restore prints each
+directories into the consolidated layout. Archiving drops ignored `node_modules`
+at any depth and known ignored build caches. Restore prints each
 missing rebuildable install on stderr with the command that rebuilds it.
 `xwing env restore --session <id> --install` reinstalls them: declared
 dependencies through their package manager and the rest through `xwing app

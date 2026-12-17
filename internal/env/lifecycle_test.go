@@ -355,10 +355,14 @@ func TestAutoDeleteDisposesIgnoredOutputAndProtectsSecrets(t *testing.T) {
 			}
 			report, err := DeleteSession("id:"+s.ID, s.ID, false)
 			if secret != "" {
-				if err == nil || !strings.Contains(err.Error(), "unrecognized ignored data:") || report.Deleted {
+				if err == nil || !strings.Contains(err.Error(), "archive snapshot") || report.Deleted {
 					t.Fatalf("secret deletion = %+v %v", report, err)
 				}
-				if data, err := os.ReadFile(filepath.Join(s.Repositories[0].Path, secret)); err != nil || string(data) != "local data\n" {
+				restored, err := RestoreSession(s.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if data, err := os.ReadFile(filepath.Join(restored.Repositories[0].Path, secret)); err != nil || string(data) != "local data\n" {
 					t.Fatalf("secret lost: %q %v", data, err)
 				}
 				return

@@ -603,6 +603,7 @@ func TestDeleteRegenerablePaths(t *testing.T) {
 	for _, tc := range []struct {
 		name, output, generated, kind string
 		blocked                       bool
+		archiveDrops                  bool
 	}{
 		{name: "sparkwing pin", output: ".sparkwing/.resolved.sum", kind: "file"},
 		{name: "sparkwing tools", output: ".sparkwing/.tools"},
@@ -610,7 +611,7 @@ func TestDeleteRegenerablePaths(t *testing.T) {
 		{name: "sparkwing jobs cache", output: ".sparkwing/jobs/.sparkwing/cache"},
 		{name: "ignored sparkwing parent", output: ".sparkwing/cache", kind: "ignored parent"},
 		{name: "other sparkwing data", output: ".sparkwing/private", blocked: true},
-		{name: "other sparkwing build", output: ".sparkwing/dist", blocked: true},
+		{name: "other sparkwing build", output: ".sparkwing/dist", blocked: true, archiveDrops: true},
 		{name: "sparkwing sibling", output: ".sparkwing/cache", kind: "sibling", blocked: true},
 		{name: "nested sparkwing", output: "other/.sparkwing/cache", blocked: true},
 		{name: "pin directory", output: ".sparkwing/.resolved.sum", blocked: true},
@@ -701,11 +702,12 @@ func TestDeleteRegenerablePaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if lifecycle := AssessLifecycle(s, time.Now().Add(AutoDeleteAfter+time.Hour)); lifecycle.Eligible() == tc.blocked {
-				t.Fatalf("gc eligibility = %+v, want blocked %v", lifecycle, tc.blocked)
+			archiveBlocked := tc.blocked && !tc.archiveDrops
+			if lifecycle := AssessLifecycle(s, time.Now().Add(AutoDeleteAfter+time.Hour)); lifecycle.Eligible() == archiveBlocked {
+				t.Fatalf("gc eligibility = %+v, want blocked %v", lifecycle, archiveBlocked)
 			}
 			deleted, err := DeleteSession("id:"+s.ID, s.ID, false)
-			if tc.blocked {
+			if archiveBlocked {
 				if err == nil || deleted.Deleted {
 					t.Fatal("protected path deleted")
 				}
