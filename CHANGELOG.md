@@ -30,7 +30,7 @@ What does **not** belong here:
 
 ## [Unreleased]
 
-- **env:** (Breaking) Archives preserve unrecognized ignored data in snapshots and drop ignored `node_modules` at any depth and known ignored build caches. Archive cleanup keeps repositories inside caches and declared generated directories outside ignored `node_modules`, and cleans up full-tree archives only after saving them. See [archive cache cleanup](docs/migrations/archive-caches.md#cache-paths-removed-on-archive).
+- **env:** (Breaking) Archives preserve unrecognized ignored data in snapshots and drop `node_modules` and known build caches when Git lists the directory or one of its parents as ignored. Archive cleanup keeps repositories inside caches and declared generated directories outside ignored `node_modules`, and cleans up full-tree archives only after saving them. See [archive cache cleanup](docs/migrations/archive-caches.md#cache-paths-removed-on-archive).
 - **env:** `env gc` reports an inactive environment whose worktree is gone as blocked, naming the `xwing env prune` command that forgets it. Previously it listed such an environment as due, and `--apply` failed to archive it.
 - **env:** `env delete` refuses a snapshot archive whose source repository exists but cannot be inspected, instead of skipping the check that its archived commits are on a branch.
 - **env:** `env reclaim --apply`, junk removal and the storage pass measure each item again immediately before removing it and keep one that changed after the report, to the sub-second, or can no longer be read in full, so a file written between the report and removal survives, even within the same second.

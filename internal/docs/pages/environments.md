@@ -224,6 +224,8 @@ deletion unlinks `.evidence` and removes the environment root (including
 `.scratch`) and its evidence directory. Treeless snapshots preserve uncommitted
 diffs, untracked files, retained ignored data, and pinned detached HEAD refs.
 Archive cleanup includes `.vite`, `.turbo`, `.expo`, `.astro`, and `.parcel-cache`.
+Git must list a cache directory or one of its parents as ignored. Files that
+Git lists individually do not inherit the cache classification from a directory name.
 Outside ignored `node_modules`, archives preserve repositories inside build
 caches and declared generated directories. Retained ignored data blocks
 automatic deletion. `xwing env restore` recreates

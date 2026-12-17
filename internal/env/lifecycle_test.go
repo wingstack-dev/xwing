@@ -297,7 +297,7 @@ func TestAutoDeleteDisposesIgnoredOutputAndProtectsSecrets(t *testing.T) {
 	}{
 		{},
 		{nextOnly: true},
-		{contentsOnly: true},
+		{contentsOnly: true, secret: "internal/web/next-out/404.html"},
 		{secret: ".env"},
 		{secret: "internal/config/.env"},
 		{secret: ".env/.terraform.lock.hcl"},
@@ -334,7 +334,7 @@ func TestAutoDeleteDisposesIgnoredOutputAndProtectsSecrets(t *testing.T) {
 				files = []string{"web/next-env.d.ts", "internal/web/next-out/404.html"}
 			}
 			if tc.contentsOnly {
-				files = []string{"internal/web/next-out/404.html", "internal/web/next-out/assets/app.js", ".sparkwing/.resolved.mod"}
+				files = []string{"internal/web/next-out/assets/app.js", ".sparkwing/.resolved.mod"}
 			}
 			if secret != "" {
 				files = append(files, secret)

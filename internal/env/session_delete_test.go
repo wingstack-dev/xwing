@@ -413,7 +413,7 @@ func TestDeleteAppInstallGeneratedFiles(t *testing.T) {
 		name, blocker string
 	}{
 		{name: "workspace install"},
-		{name: "ignored contents"},
+		{name: "ignored contents", blocker: "apps/web/node_modules/"},
 		{name: "content-only user data", blocker: ".setup/dist/"},
 		{name: "user data", blocker: ".setup/userdata/"},
 		{name: "env file", blocker: ".env"},
@@ -498,8 +498,11 @@ func TestDeleteAppInstallGeneratedFiles(t *testing.T) {
 			if tc.name == "invalid workspace" {
 				files["pnpm-workspace.yaml"] = "packages: broken\n"
 			}
-			if tc.name == "ignored contents" || tc.name == "content-only user data" || strings.HasPrefix(tc.name, "nested output contents") {
+			if tc.name == "ignored contents" || tc.name == "content-only user data" {
 				files[".gitignore"] = "**/node_modules/*\n.setup/*\n"
+			}
+			if strings.HasPrefix(tc.name, "nested output contents") {
+				files[".gitignore"] = "node_modules/\n.setup/*\n"
 			}
 			for path, content := range files {
 				writeTree(t, filepath.Join(repo, path), content)

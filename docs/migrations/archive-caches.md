@@ -14,6 +14,8 @@ Archive cleanup recognizes `node_modules`, `.build-state`, `.next`,
 `.terraform`, `build`, `coverage`, `dist`, `next-out`, `out`, `target`,
 `.claude-scratch`, `.golangci-cache`, `.lint-cache`, `.lintcache`, `.tmp`,
 `.vite`, `.turbo`, `.expo`, `.astro`, and `.parcel-cache`.
+Git must report the cache directory or one of its parents as ignored. A rule
+such as `dist/*` can leave files in the snapshot when Git lists them individually.
 
 **Steps.** Before archiving, move any work you keep in an ignored install or
 cache path to a different location or track it in Git.

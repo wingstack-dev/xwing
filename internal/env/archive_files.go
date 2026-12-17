@@ -127,7 +127,8 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 		// are, and they appear on their own lines. The check takes an absolute path,
 		// which Git never reads as pathspec magic, and a check Git cannot answer keeps
 		// the data rather than skipping it.
-		if strings.HasSuffix(entry, "/") {
+		directory := strings.HasSuffix(entry, "/")
+		if directory {
 			ignored, err := gitIgnoreCheck(repo.Path, filepath.Join(repo.Path, entry))
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", repo.Name, err)
@@ -137,7 +138,7 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 			}
 		}
 		relative := strings.TrimSuffix(entry, "/")
-		if retainIgnored && ignoredCacheAncestor(repo.Path, entry, archiveCacheDir) {
+		if retainIgnored && directory && archiveCacheDir(filepath.Base(relative)) {
 			disposable = append(disposable, relative)
 			continue
 		}
@@ -151,15 +152,7 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 			}
 			continue
 		}
-		appGenerated := false
-		for parent := relative; parent != "."; parent = filepath.Dir(parent) {
-			if appManaged[parent] && gitIgnoresCache(repo.Path, parent) {
-				appGenerated = true
-				break
-			}
-		}
-		if appGenerated || managed[relative] || disposableName(entry) ||
-			!retainIgnored && ignoredCacheAncestor(repo.Path, entry, func(name string) bool { return outputDirs[name] }) {
+		if directory && (appManaged[relative] || managed[relative]) || disposableName(entry) {
 			disposable = append(disposable, relative)
 			continue
 		}
@@ -169,8 +162,7 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 		}
 		return nil, fmt.Errorf("%s contains unrecognized ignored data: %q; move or remove it before deletion", repo.Name, entry)
 	}
-	// safety: no rebuild recreates another repository, so every disposable path
-	// is searched for one. perf: the walk runs last, after every cheaper check.
+	// safety: only archive cleanup of ignored node_modules can discard a nested repository.
 	for _, relative := range disposable {
 		full := filepath.Join(repo.Path, relative)
 		discardInstall := retainIgnored && filepath.Base(full) == "node_modules" && installDirectory(full)
@@ -242,20 +234,6 @@ func pruneArchiveCaches(repo RepositoryState) {
 	if droppedInstall {
 		removeInstallOutputs(repo)
 	}
-}
-
-func ignoredCacheAncestor(root, entry string, cacheDir func(string) bool) bool {
-	for dir := filepath.Dir(entry); dir != "."; dir = filepath.Dir(dir) {
-		if cacheDir(filepath.Base(dir)) && gitIgnoresCache(root, dir) {
-			return true
-		}
-	}
-	return false
-}
-
-func gitIgnoresCache(root, dir string) bool {
-	full := filepath.Join(root, dir)
-	return gitIgnores(root, full) || gitIgnores(root, filepath.Join(full, ".xwing-cache-probe"))
 }
 
 func archiveCacheDir(name string) bool {

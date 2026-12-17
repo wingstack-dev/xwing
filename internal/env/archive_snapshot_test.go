@@ -242,22 +242,25 @@ func testTreelessSnapshotKeepsTrackedAndUnignoredInstallFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{tracked: "modified\n", untracked: "untracked\n"} {
+	for path, want := range map[string]string{tracked: "modified\n", untracked: "untracked\n", "packages/demo/node_modules/ignored.js": "generated\n"} {
 		if got, err := os.ReadFile(filepath.Join(restored.Repositories[0].Path, path)); err != nil || string(got) != want {
 			t.Errorf("%s = %q, %v; want %q", path, got, err, want)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(restored.Repositories[0].Path, "packages/demo/node_modules/ignored.js")); !os.IsNotExist(err) {
-		t.Fatalf("archive retained ignored install file: %v", err)
-	}
 }
 
 func TestTreelessSnapshotPreservesIgnoredFilesInCacheNamedSourceDirs(t *testing.T) {
-	for _, dir := range []string{"build", "apps/web/dist", "packages/demo/node_modules", "apps/web/.vite"} {
-		t.Run(dir, func(t *testing.T) {
-			secret := filepath.Join(dir, "local.secret")
-			s := ignoredDataFixture(t, "local-secret", "local.secret\n",
-				map[string]string{filepath.Join(dir, "tracked.txt"): "source\n"},
+	for _, tc := range []struct{ dir, name, ignore string }{
+		{"build", "local.secret", "local.secret\n"},
+		{"apps/web/dist", "local.secret", "local.secret\n"},
+		{"packages/demo/node_modules", "local.secret", "local.secret\n"},
+		{"apps/web/.vite", "local.secret", "local.secret\n"},
+		{"build", ".env", ".*\n!.gitignore\n"},
+	} {
+		t.Run(tc.dir+"/"+tc.name, func(t *testing.T) {
+			secret := filepath.Join(tc.dir, tc.name)
+			s := ignoredDataFixture(t, "local-secret", tc.ignore,
+				map[string]string{filepath.Join(tc.dir, "tracked.txt"): "source\n"},
 				map[string]string{secret: "keep\n"})
 			archived, err := ArchiveSession(s.ID)
 			if err != nil {
