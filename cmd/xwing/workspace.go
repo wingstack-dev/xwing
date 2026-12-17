@@ -947,8 +947,8 @@ Usage:
 
 Restore rehydrates the environment's worktrees in place and prints its path on
 stdout.
-Archiving drops rebuildable node_modules installs, so restore names each missing
-install on stderr with the command that rebuilds it. --install reinstalls them
+Archiving drops ignored node_modules directories. Restore lists each missing
+rebuildable install and its install command on stderr. --install reinstalls them
 instead: declared dependencies through their package manager, then the rest
 through xwing app install, with that output on stderr. An install failure leaves
 the environment restored and exits nonzero.

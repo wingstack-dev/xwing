@@ -171,9 +171,10 @@ presence (a hold or pin being registered or released counts), and the newest
 commit on each attached repository's HEAD. An agent running xwing inside the
 environment counts as activity; one that only inspects it from elsewhere does
 not. Archiving stops and removes owned candidate tools, dehydrates snapshottable
-worktrees in place under `~/.xwing/envs/<number>`, drops rebuildable
-`node_modules` installs, and keeps modified and untracked files, `.scratch`,
-`.exchange`, `.evidence`, extra root entries, and undeclared `.state/` children.
+worktrees in place under `~/.xwing/envs/<number>`, drops ignored
+`node_modules` and known ignored caches, and keeps modified and untracked files,
+other ignored data, `.scratch`, `.exchange`, `.evidence`, extra root entries,
+and undeclared `.state/` children.
 Restore rehydrates those worktrees in place. Active commands, running managed apps, external holds
 (`xwing env hold`), user pins (`xwing env pin`), and undeclared `worktrees/`
 children keep the environment active.
@@ -201,11 +202,10 @@ switch` previews, `xwing env show`, `env context`, and `env doctor` report when
 an environment archives or deletes automatically, and the switch `HEALTH` column
 flags an archive whose deletion is blocked (`held`, `dirty`, `unpushed`,
 `orphaned`, `running`, or `blocked`). `xwing env restore --session <environment-id>` reactivates an
-archive and clears its deletion date. Archiving stores repositories without
-unrecognized ignored files as treeless snapshots in place (preserving
-staged/unstaged diffs, untracked files, and detached-HEAD refs) instead of full
-checked-out worktrees, keeps per-environment scratch (`xwing env scratch path`,
-stored directly at `<env>/.scratch`), and caps environment-owned evidence
+archive and clears its deletion date. Treeless snapshots preserve staged and
+unstaged diffs, untracked files, retained ignored data, and detached HEAD refs.
+Archiving keeps per-environment scratch (`xwing env scratch path`,
+stored directly at `<env>/.scratch`) and caps environment-owned evidence
 (`xwing env evidence path`, stored under `~/.xwing/evidence/envs/<session-id>`
 and symlinked at `<env>/.evidence`) at 250 MiB by pruning raw media and archive
 blobs oldest-first; permanent deletion unlinks `.evidence` and removes the

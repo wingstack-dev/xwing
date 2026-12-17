@@ -70,13 +70,6 @@ func disposableName(path string) bool {
 			return true
 		}
 	}
-	// safety: a repository that ignores an output directory's contents rather than
-	// the directory lists each entry, so an entry inherits its ancestor's verdict.
-	for dir := filepath.Dir(strings.TrimSuffix(path, "/")); dir != "." && dir != "/"; dir = filepath.Dir(dir) {
-		if outputDirs[filepath.Base(dir)] {
-			return true
-		}
-	}
 	return false
 }
 

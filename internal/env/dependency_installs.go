@@ -144,29 +144,6 @@ func installDirectory(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// dropArchivedInstalls removes the dependency installs an archived
-// environment's worktrees can rebuild, together with the install command's
-// declared outputs, so an archive keeps source and state but not installs.
-// It is best effort: an install it cannot remove stays visible to reclaim
-// --dependencies and to deletion.
-func dropArchivedInstalls(s Session) {
-	for _, repo := range sessionWorktrees(s) {
-		if repo.ArchiveSnapshot {
-			continue
-		}
-		installs, _ := rebuildableInstalls(repo)
-		dropped := false
-		for _, path := range installs {
-			if Reclaim(Reclaimable{SessionID: s.ID, Kind: ReclaimDependencies, Path: path, repo: repo}) == nil {
-				dropped = true
-			}
-		}
-		if dropped {
-			removeInstallOutputs(repo)
-		}
-	}
-}
-
 // removeInstallOutputs deletes the empty marker files a repository's install
 // command declares, which record that the install it just lost has run.
 func removeInstallOutputs(repo RepositoryState) {
@@ -180,8 +157,9 @@ func removeInstallOutputs(repo RepositoryState) {
 		return
 	}
 	for _, output := range project.Manifest.Commands["install"].Outputs {
-		if disposable[output] {
-			_ = os.Remove(filepath.Join(repo.Path, output))
+		path := filepath.Join(repo.Path, output)
+		if disposable[output] && !holdsTrackedFile(output, tracked) && gitIgnores(repo.Path, path) && !repositoryBetween(repo.Path, path) {
+			_ = os.Remove(path)
 		}
 	}
 }

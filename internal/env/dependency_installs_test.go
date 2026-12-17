@@ -127,6 +127,40 @@ func TestArchiveDropsRebuildableInstallsAndKeepsSourceAndWork(t *testing.T) {
 	}
 }
 
+func TestFullTreeArchiveDropsIgnoredInstallAndMarker(t *testing.T) {
+	for _, tc := range []struct {
+		name, ignore string
+		markerKept   bool
+	}{
+		{name: "ignored marker", ignore: "node_modules/\n.setup/\n"},
+		{name: "unignored marker", ignore: "node_modules/\n", markerKept: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XWING_HOME", t.TempDir())
+			session, worktree := appInstallRepo(t, appInstallManifest, true)
+			writeFile(t, filepath.Join(worktree.Path, ".gitignore"), tc.ignore)
+			gitDir := strings.TrimSpace(mustGit(t, worktree.Path, "rev-parse", "--absolute-git-dir"))
+			writeFile(t, filepath.Join(gitDir, "MERGE_HEAD"), mustGit(t, worktree.Path, "rev-parse", "HEAD"))
+
+			archived, err := ArchiveSession(session.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo := archived.Repositories[0]
+			if repo.ArchiveSnapshot {
+				t.Fatal("expected full-tree archive during merge")
+			}
+			if _, err := os.Lstat(filepath.Join(repo.Path, "node_modules")); !os.IsNotExist(err) {
+				t.Errorf("archive retained install: %v", err)
+			}
+			_, err = os.Lstat(filepath.Join(repo.Path, ".setup/done"))
+			if tc.markerKept && err != nil || !tc.markerKept && !os.IsNotExist(err) {
+				t.Errorf("install marker kept = %v, want %v (stat: %v)", err == nil, tc.markerKept, err)
+			}
+		})
+	}
+}
+
 func TestArchiveAndReclaimProtectTrackedInstallFiles(t *testing.T) {
 	cases := map[string]func(t *testing.T, worktree string) string{
 		"tracked file edited inside": func(t *testing.T, worktree string) string {

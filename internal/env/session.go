@@ -981,11 +981,6 @@ func archiveSessionModeLocked(s Session, allowSnapshot bool) (Session, error) {
 		for i := range repos {
 			origRepo := repos[i]
 			oldPath := origRepo.Path
-			if isRetainedOwnedWorktree(root, origRepo) {
-				if err := pruneArchiveCaches(origRepo); err != nil {
-					return Session{}, rollbackInPlaceArchive(root, createdRefs, relocated, createdSnapshotDir, fmt.Errorf("drop caches for %s: %w", origRepo.Name, err))
-				}
-			}
 			if allowSnapshot {
 				if links, ok := canSnapshotWorktree(origRepo); ok {
 					key := archiveSnapshotKey(oldPath, isReference)
@@ -1099,7 +1094,7 @@ func archiveSessionModeLocked(s Session, allowSnapshot bool) (Session, error) {
 			return s, fmt.Errorf("archive saved at %s; removing worktree %s failed partway, so its archive snapshot holds the work: remove what is left of the worktree and run git worktree prune in %s, then restore: %w", root, wt.oldPath, wt.source, rmErr)
 		}
 	}
-	dropArchivedInstalls(s)
+	dropArchivedCaches(s)
 	if _, _, pruneErr := PruneArchivedEvidence(s.ID, ArchiveEvidenceMaxBytes); pruneErr != nil {
 		_, _ = RecordEvent(s.ID, "evidence.prune_failed", "", map[string]string{"error": pruneErr.Error()})
 	}

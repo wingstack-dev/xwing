@@ -164,7 +164,7 @@ func TestTreelessSnapshotKeepsIgnoredWorkAndDropsCaches(t *testing.T) {
 				writeTree(t, filepath.Join(worktree, path), data)
 			}
 			mustGit(t, filepath.Join(worktree, ".repos/upstream"), "init", "-q")
-			caches := []string{"apps/web/node_modules", "apps/web/.vite", ".turbo", ".expo", ".astro", ".parcel-cache"}
+			caches := []string{"apps/web/node_modules", "apps/web/.vite", ".turbo", ".expo", ".astro", ".parcel-cache", ".repos/cache/node_modules"}
 			for _, path := range caches {
 				writeTree(t, filepath.Join(worktree, path, "data"), "cache\n")
 			}
@@ -249,6 +249,67 @@ func testTreelessSnapshotKeepsTrackedAndUnignoredInstallFiles(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(restored.Repositories[0].Path, "packages/demo/node_modules/ignored.js")); !os.IsNotExist(err) {
 		t.Fatalf("archive retained ignored install file: %v", err)
+	}
+}
+
+func TestTreelessSnapshotPreservesIgnoredFilesInCacheNamedSourceDirs(t *testing.T) {
+	for _, dir := range []string{"build", "apps/web/dist", "packages/demo/node_modules", "apps/web/.vite"} {
+		t.Run(dir, func(t *testing.T) {
+			secret := filepath.Join(dir, "local.secret")
+			s := ignoredDataFixture(t, "local-secret", "local.secret\n",
+				map[string]string{filepath.Join(dir, "tracked.txt"): "source\n"},
+				map[string]string{secret: "keep\n"})
+			archived, err := ArchiveSession(s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !archived.Repositories[0].ArchiveSnapshot {
+				t.Fatal("expected snapshot")
+			}
+			if l := AssessLifecycle(archived, time.Now().Add(AutoDeleteAfter+time.Hour)); l.Eligible() || l.Blocked != BlockedDirty {
+				t.Fatalf("ignored file must block automatic deletion: %+v", l)
+			}
+			restored, err := RestoreSession(s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(restored.Repositories[0].Path, secret))
+			if err != nil || string(got) != "keep\n" {
+				t.Fatalf("restored ignored file = %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestTreelessSnapshotRestoresIgnoredSymlinks(t *testing.T) {
+	external := t.TempDir()
+	for name, target := range map[string]string{
+		"relative.link": "README.md",
+		"external.link": external,
+		"dangling.link": "missing",
+		"node_modules":  external,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := ignoredDataFixture(t, "ignored-link", "*.link\nnode_modules\n", nil, nil)
+			if err := os.Symlink(target, filepath.Join(s.Repositories[0].Path, name)); err != nil {
+				t.Fatal(err)
+			}
+			archived, err := ArchiveSession(s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !archived.Repositories[0].ArchiveSnapshot {
+				t.Fatal("expected snapshot")
+			}
+			restored, err := RestoreSession(s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.Readlink(filepath.Join(restored.Repositories[0].Path, name))
+			if err != nil || got != target {
+				t.Fatalf("restored link target = %q, %v; want %q", got, err, target)
+			}
+		})
 	}
 }
 

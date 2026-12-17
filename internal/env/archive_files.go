@@ -137,6 +137,10 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 			}
 		}
 		relative := strings.TrimSuffix(entry, "/")
+		if retainIgnored && ignoredCacheAncestor(repo.Path, entry, archiveCacheDir) {
+			disposable = append(disposable, relative)
+			continue
+		}
 		if declaredOutputPath(relative, outputs) {
 			if err := checkDeclaredOutput(repo, relative, outputs); err == nil {
 				disposable = append(disposable, relative)
@@ -149,13 +153,13 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 		}
 		appGenerated := false
 		for parent := relative; parent != "."; parent = filepath.Dir(parent) {
-			directory := parent != relative || strings.HasSuffix(entry, "/")
-			if appManaged[parent] || retainIgnored && directory && archiveCacheDir(filepath.Base(parent)) {
+			if appManaged[parent] && gitIgnoresCache(repo.Path, parent) {
 				appGenerated = true
 				break
 			}
 		}
-		if appGenerated || managed[relative] || disposableName(entry) {
+		if appGenerated || managed[relative] || disposableName(entry) ||
+			!retainIgnored && ignoredCacheAncestor(repo.Path, entry, func(name string) bool { return outputDirs[name] }) {
 			disposable = append(disposable, relative)
 			continue
 		}
@@ -168,7 +172,9 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 	// safety: no rebuild recreates another repository, so every disposable path
 	// is searched for one. perf: the walk runs last, after every cheaper check.
 	for _, relative := range disposable {
-		if full := filepath.Join(repo.Path, relative); holdsNestedRepo(full) || repositoryBetween(repo.Path, full) {
+		full := filepath.Join(repo.Path, relative)
+		discardInstall := retainIgnored && filepath.Base(full) == "node_modules" && installDirectory(full)
+		if repositoryBetween(repo.Path, full) || !discardInstall && holdsNestedRepo(full) {
 			if !retainIgnored {
 				return nil, fmt.Errorf("%s contains a repository inside ignored data: %q; move or remove it before deletion", repo.Name, relative)
 			}
@@ -177,7 +183,8 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 	}
 	var entries []string
 	for _, relative := range retained {
-		err := filepath.WalkDir(filepath.Join(repo.Path, relative), func(full string, entry fs.DirEntry, err error) error {
+		start := filepath.Join(repo.Path, relative)
+		err := filepath.WalkDir(start, func(full string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -185,6 +192,10 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 				return fmt.Errorf("unsupported ignored entry %q", full)
 			}
 			rel, _ := filepath.Rel(repo.Path, full)
+			if full != start && entry.IsDir() && archiveCacheDir(entry.Name()) && !holdsTrackedFile(filepath.ToSlash(rel), trackedPaths) &&
+				!repositoryBetween(repo.Path, full) && (entry.Name() == "node_modules" || !holdsNestedRepo(full)) {
+				return filepath.SkipDir
+			}
 			entries = append(entries, filepath.ToSlash(rel))
 			return nil
 		})
@@ -195,29 +206,31 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 	return entries, nil
 }
 
-func pruneArchiveCaches(repo RepositoryState) error {
+func dropArchivedCaches(s Session) {
+	for _, repo := range sessionWorktrees(s) {
+		if !repo.ArchiveSnapshot && isRetainedOwnedWorktree(s.Path, repo) {
+			pruneArchiveCaches(repo)
+		}
+	}
+}
+
+func pruneArchiveCaches(repo RepositoryState) {
 	tracked, err := trackedFiles(repo)
 	if err != nil {
-		return nil
+		return
 	}
-	return filepath.WalkDir(repo.Path, func(full string, entry fs.DirEntry, err error) error {
-		if err != nil || full == repo.Path {
-			return err
+	droppedInstall := false
+	_ = filepath.WalkDir(repo.Path, func(full string, entry fs.DirEntry, err error) error {
+		if err != nil || full == repo.Path || !entry.IsDir() {
+			return nil
 		}
 		name := entry.Name()
 		relative, _ := filepath.Rel(repo.Path, full)
-		if !entry.IsDir() {
-			return nil
-		}
 		if archiveCacheDir(name) && !holdsTrackedFile(filepath.ToSlash(relative), tracked) && gitIgnores(repo.Path, full) {
-			if name != "node_modules" && holdsNestedRepo(full) {
-				return filepath.SkipDir
-			}
-			if err := deleteContained(repo.Path, full, false); err != nil {
-				return err
-			}
-			if err := os.RemoveAll(full); err != nil {
-				return err
+			if (name == "node_modules" || !holdsNestedRepo(full)) && deleteContained(repo.Path, full, false) == nil {
+				if os.RemoveAll(full) == nil && name == "node_modules" {
+					droppedInstall = true
+				}
 			}
 			return filepath.SkipDir
 		}
@@ -226,6 +239,23 @@ func pruneArchiveCaches(repo RepositoryState) error {
 		}
 		return nil
 	})
+	if droppedInstall {
+		removeInstallOutputs(repo)
+	}
+}
+
+func ignoredCacheAncestor(root, entry string, cacheDir func(string) bool) bool {
+	for dir := filepath.Dir(entry); dir != "."; dir = filepath.Dir(dir) {
+		if cacheDir(filepath.Base(dir)) && gitIgnoresCache(root, dir) {
+			return true
+		}
+	}
+	return false
+}
+
+func gitIgnoresCache(root, dir string) bool {
+	full := filepath.Join(root, dir)
+	return gitIgnores(root, full) || gitIgnores(root, filepath.Join(full, ".xwing-cache-probe"))
 }
 
 func archiveCacheDir(name string) bool {

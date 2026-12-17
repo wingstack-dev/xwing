@@ -468,12 +468,12 @@ entry times, its newest activity-log event other than `agent.session` presence
 after the work that held an environment lets it go), and the newest commit on each attached
 repository's HEAD. Commands that change an environment, commits, and an agent
 running xwing from inside it keep it active; an agent that only inspects it from
-elsewhere does not. Archiving stops and removes owned candidate tools and keeps
-modified and untracked files, `.scratch`, `.exchange`, `.evidence`, extra root entries, and undeclared `.state/`
-children in place. It drops each `node_modules` tree that `reclaim --dependencies` would
-report as rebuildable, with the install command's declared `outputs`, so an
-archive keeps source and state but not installs; an install it cannot remove
-stays for reclaim or deletion. Restore rehydrates those worktrees in place. Active
+elsewhere does not. Archiving stops and removes owned candidate tools. Snapshots
+keep modified and untracked files and retained ignored data. Archiving drops
+ignored `node_modules` and known ignored build caches. Full-tree archives clean
+up caches after the archive is saved, including install markers when an install
+directory is removed. `.scratch`, `.exchange`, `.evidence`, extra root entries,
+and undeclared `.state/` children stay in place. Restore rehydrates worktrees. Active
 commands, running managed apps, external holds (`xwing env hold`), user pins
 (`xwing env pin`), and undeclared `worktrees/`
 children keep the environment active.
