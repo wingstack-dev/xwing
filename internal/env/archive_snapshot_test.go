@@ -142,27 +142,81 @@ func TestTreelessSnapshotDetachedHeadPinsAndCleansRef(t *testing.T) {
 	}
 }
 
-func TestTreelessSnapshotFallsBackWhenUnrecognizedIgnoredFilePresent(t *testing.T) {
+func TestTreelessSnapshotKeepsIgnoredWorkAndDropsCaches(t *testing.T) {
 	t.Setenv("XWING_HOME", filepath.Join(t.TempDir(), "xwing"))
 	source, _ := setupRemoteRepo(t)
-	writeFile(t, filepath.Join(source, ".gitignore"), "local.secret\n")
+	writeFile(t, filepath.Join(source, ".gitignore"), "local.secret\n.repos/\nnode_modules/\n.turbo/\n.expo/\n.astro/\n.parcel-cache/\n")
 	mustGit(t, source, "add", ".gitignore")
-	mustGit(t, source, "commit", "-m", "ignore secret")
+	writeTree(t, filepath.Join(source, "apps", "web", "dist", "fixture.txt"), "tracked fixture\n")
+	mustGit(t, source, "add", "apps/web/dist/fixture.txt")
+	mustGit(t, source, "commit", "-m", "add workspace fixture")
 	mustGit(t, source, "push", "origin", "HEAD")
 
-	s := archiveFixture(t, source, "snapshot-fallback")
-	writeFile(t, filepath.Join(s.Repositories[0].Path, "local.secret"), "do not drop\n")
+	for _, mode := range []string{"manual", "automatic"} {
+		t.Run(mode, func(t *testing.T) {
+			s := archiveFixture(t, source, mode)
+			worktree := s.Repositories[0].Path
+			kept := map[string]string{
+				"apps/web/local.secret": "do not drop\n",
+				".repos/upstream/file":  "nested repository data\n",
+			}
+			for path, data := range kept {
+				writeTree(t, filepath.Join(worktree, path), data)
+			}
+			mustGit(t, filepath.Join(worktree, ".repos/upstream"), "init", "-q")
+			caches := []string{"apps/web/node_modules", "apps/web/.vite", ".turbo", ".expo", ".astro", ".parcel-cache"}
+			for _, path := range caches {
+				writeTree(t, filepath.Join(worktree, path, "data"), "cache\n")
+			}
+			writeTree(t, filepath.Join(worktree, "apps/web/node_modules/.vite/data"), "workspace cache\n")
+			mustGit(t, filepath.Join(worktree, "apps/web/node_modules"), "init", "-q")
+			var archived Session
+			var err error
+			if mode == "automatic" {
+				archived, err = AutoArchiveSession(s.ID, time.Now().Add(archiveWindow(t)+time.Hour))
+			} else {
+				archived, err = ArchiveSession(s.ID)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo := archived.Repositories[0]
+			if !repo.ArchiveSnapshot {
+				t.Fatal("worktree with retained ignored data should archive as a snapshot")
+			}
+			assertKept := func(root string) {
+				t.Helper()
+				for path, want := range kept {
+					if got, err := os.ReadFile(filepath.Join(root, path)); err != nil || string(got) != want {
+						t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+					}
+				}
+				for _, path := range caches {
+					if _, err := os.Lstat(filepath.Join(root, path)); !os.IsNotExist(err) {
+						t.Errorf("archive retained %s: %v", path, err)
+					}
+				}
+			}
+			if _, err := os.Lstat(repo.Path); !os.IsNotExist(err) {
+				t.Fatalf("snapshot left a checked-out worktree: %v", err)
+			}
+			if l := AssessLifecycle(archived, time.Now().Add(AutoDeleteAfter+time.Hour)); l.Eligible() || l.Blocked != BlockedDirty {
+				t.Fatalf("ignored data must block automatic deletion: %+v", l)
+			}
 
-	archived, err := ArchiveSession(s.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if archived.Repositories[0].ArchiveSnapshot {
-		t.Fatal("worktree with unrecognized ignored file should fall back to full-tree archive")
-	}
-	got, err := os.ReadFile(filepath.Join(archived.Repositories[0].Path, "local.secret"))
-	if err != nil || string(got) != "do not drop\n" {
-		t.Fatalf("unrecognized ignored file lost: %q %v", got, err)
+			restored, err := RestoreSession(s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := restored.Repositories[0].Path
+			assertKept(root)
+			if _, err := os.Stat(filepath.Join(root, ".repos/upstream/.git/HEAD")); err != nil {
+				t.Fatalf("restored nested repository: %v", err)
+			}
+			if got, err := os.ReadFile(filepath.Join(root, "apps/web/dist/fixture.txt")); err != nil || string(got) != "tracked fixture\n" {
+				t.Fatalf("tracked file = %q, %v; want tracked fixture", got, err)
+			}
+		})
 	}
 }
 

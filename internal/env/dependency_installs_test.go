@@ -104,17 +104,14 @@ func TestArchiveDropsRebuildableInstallsAndKeepsSourceAndWork(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			root := archived.Repositories[0].Path
-			if tracked {
-				if !archived.Repositories[0].ArchiveSnapshot {
-					t.Fatalf("rebuildable archive should use treeless snapshot")
-				}
-				restored, err := RestoreSession(session.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				root = restored.Repositories[0].Path
+			if !archived.Repositories[0].ArchiveSnapshot {
+				t.Fatal("archive should use treeless snapshot")
 			}
+			restored, err := RestoreSession(session.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := restored.Repositories[0].Path
 			for _, kept := range []string{"package.json", "apps/web/package.json", "notes.md", "pnpm-lock.yaml"} {
 				if _, err := os.Stat(filepath.Join(root, kept)); err != nil {
 					t.Errorf("archive lost %s: %v", kept, err)
@@ -122,18 +119,15 @@ func TestArchiveDropsRebuildableInstallsAndKeepsSourceAndWork(t *testing.T) {
 			}
 			for _, path := range []string{"node_modules", ".setup/done"} {
 				_, err := os.Stat(filepath.Join(root, path))
-				if tracked && !os.IsNotExist(err) {
+				if !os.IsNotExist(err) {
 					t.Errorf("archive kept rebuildable %s: %v", path, err)
-				}
-				if !tracked && err != nil {
-					t.Errorf("archive dropped %s, which no tracked lockfile rebuilds: %v", path, err)
 				}
 			}
 		})
 	}
 }
 
-func TestArchiveAndReclaimKeepInstallsHoldingAuthoredFiles(t *testing.T) {
+func TestArchiveAndReclaimProtectTrackedInstallFiles(t *testing.T) {
 	cases := map[string]func(t *testing.T, worktree string) string{
 		"tracked file edited inside": func(t *testing.T, worktree string) string {
 			vendored := filepath.Join(worktree, "node_modules", "vendored.js")
@@ -189,13 +183,21 @@ func TestArchiveAndReclaimKeepInstallsHoldingAuthoredFiles(t *testing.T) {
 			if _, err := os.Stat(authored); err != nil {
 				t.Fatalf("reclaim lost %s: %v", authored, err)
 			}
-			archived, err := ArchiveSession(session.ID)
+			if _, err := ArchiveSession(session.ID); err != nil {
+				t.Fatal(err)
+			}
+			restored, err := RestoreSession(session.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			rel, _ := filepath.Rel(worktree.Path, authored)
-			if _, err := os.Stat(filepath.Join(archived.Repositories[0].Path, rel)); err != nil {
-				t.Fatalf("archive lost %s: %v", rel, err)
+			got, err := os.ReadFile(filepath.Join(restored.Repositories[0].Path, rel))
+			if strings.HasPrefix(name, "tracked file") {
+				if err != nil || string(got) != "unsaved edit\n" {
+					t.Fatalf("restored tracked file %s = %q, %v", rel, got, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("archive kept disposable install file %s: %v", rel, err)
 			}
 		})
 	}

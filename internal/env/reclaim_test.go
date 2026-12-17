@@ -228,14 +228,14 @@ func TestReclaimReportsIgnoredBuildOutputAndSparesTrackedDirectories(t *testing.
 }
 
 func TestReclaimArchivedOutputAndScratchKeepsHandoffs(t *testing.T) {
-	_, session, result := reclaimRepo(t)
-	writeTree(t, filepath.Join(result.Path, "web", ".next", "bundle.js"), strings.Repeat("b", 4096))
+	_, session, _ := reclaimRepo(t)
 	exchange := SessionExchangePath(session.ID)
 	writeTree(t, filepath.Join(exchange, "foreign", "cache"), strings.Repeat("s", 1024))
 	for _, name := range SessionExchangeDirectories() {
 		writeTree(t, filepath.Join(exchange, name, "keep"), "handoff")
 	}
 	archived := archiveFullTreeForTest(t, session.ID)
+	writeTree(t, filepath.Join(archived.Repositories[0].Path, "web", ".next", "bundle.js"), strings.Repeat("b", 4096))
 	candidate := filepath.Join(Home(), "candidates", archived.ID, "keep")
 	writeTree(t, candidate, "candidate")
 	activity := LastActivity(archived)

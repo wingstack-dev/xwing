@@ -82,7 +82,7 @@ func archiveDisposableFiles(repo RepositoryState) error {
 	return err
 }
 
-func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]string, error) {
+func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, error) {
 	trackedPaths, err := trackedFiles(repo)
 	if err != nil {
 		return nil, err
@@ -92,10 +92,6 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 	ignored, err := command.Output()
 	if err != nil {
 		return nil, fmt.Errorf("inspect ignored files in %s: %w", repo.Name, err)
-	}
-	canonicalSource := ""
-	if allowSourceSymlinks {
-		canonicalSource, _ = filepath.EvalSymlinks(repo.Source)
 	}
 	managed := map[string]bool{}
 	for _, dependency := range repo.Dependencies {
@@ -121,7 +117,7 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 		info, err := os.Lstat(full)
 		outputs[relative] = err == nil && info.Mode().IsRegular() && !trackedPaths[relative] && deleteContained(repo.Path, full, false) == nil && gitIgnores(repo.Path, full)
 	}
-	var sourceSymlinks, disposable []string
+	var retained, disposable []string
 	paths := strings.Split(string(ignored), "\x00")
 	for _, entry := range paths {
 		if entry == "" {
@@ -142,10 +138,13 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 		}
 		relative := strings.TrimSuffix(entry, "/")
 		if declaredOutputPath(relative, outputs) {
-			if err := checkDeclaredOutput(repo, relative, outputs); err != nil {
+			if err := checkDeclaredOutput(repo, relative, outputs); err == nil {
+				disposable = append(disposable, relative)
+			} else if retainIgnored {
+				retained = append(retained, relative)
+			} else {
 				return nil, err
 			}
-			disposable = append(disposable, relative)
 			continue
 		}
 		appGenerated := false
@@ -159,8 +158,8 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 			disposable = append(disposable, relative)
 			continue
 		}
-		if allowSourceSymlinks && canonicalSource != "" && isSourceSymlink(repo.Path, relative, canonicalSource) {
-			sourceSymlinks = append(sourceSymlinks, relative)
+		if retainIgnored {
+			retained = append(retained, relative)
 			continue
 		}
 		return nil, fmt.Errorf("%s contains unrecognized ignored data: %q; move or remove it before deletion", repo.Name, entry)
@@ -169,10 +168,68 @@ func classifyIgnoredFiles(repo RepositoryState, allowSourceSymlinks bool) ([]str
 	// is searched for one. perf: the walk runs last, after every cheaper check.
 	for _, relative := range disposable {
 		if full := filepath.Join(repo.Path, relative); holdsNestedRepo(full) || repositoryBetween(repo.Path, full) {
-			return nil, fmt.Errorf("%s contains a repository inside ignored data: %q; move or remove it before deletion", repo.Name, relative)
+			if !retainIgnored {
+				return nil, fmt.Errorf("%s contains a repository inside ignored data: %q; move or remove it before deletion", repo.Name, relative)
+			}
+			retained = append(retained, relative)
 		}
 	}
-	return sourceSymlinks, nil
+	var entries []string
+	for _, relative := range retained {
+		err := filepath.WalkDir(filepath.Join(repo.Path, relative), func(full string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !entry.IsDir() && !entry.Type().IsRegular() && entry.Type()&os.ModeSymlink == 0 {
+				return fmt.Errorf("unsupported ignored entry %q", full)
+			}
+			rel, _ := filepath.Rel(repo.Path, full)
+			entries = append(entries, filepath.ToSlash(rel))
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return entries, nil
+}
+
+func pruneArchiveCaches(repo RepositoryState) error {
+	tracked, err := trackedFiles(repo)
+	if err != nil {
+		return nil // A checkout with hidden index paths must stay intact.
+	}
+	return filepath.WalkDir(repo.Path, func(full string, entry fs.DirEntry, err error) error {
+		if err != nil || full == repo.Path {
+			return err
+		}
+		name := entry.Name()
+		relative, _ := filepath.Rel(repo.Path, full)
+		disposable := disposableName(name)
+		if entry.IsDir() {
+			switch name {
+			case "node_modules", ".vite", ".turbo", ".expo", ".astro", ".parcel-cache":
+				disposable = true
+			default:
+				disposable = outputDirs[name] || scratchDirs[name]
+			}
+		}
+		if disposable && (entry.IsDir() || entry.Type().IsRegular()) && !holdsTrackedFile(filepath.ToSlash(relative), tracked) {
+			if err := deleteContained(repo.Path, full, false); err != nil {
+				return err
+			}
+			if err := os.RemoveAll(full); err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+		}
+		if entry.IsDir() && (name == ".git" || repositoryAt(full)) {
+			return filepath.SkipDir
+		}
+		return nil
+	})
 }
 
 func plainGeneratedDirectory(repoPath, relative string, tracked map[string]bool) bool {

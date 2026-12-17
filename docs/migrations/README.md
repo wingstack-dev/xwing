@@ -62,3 +62,4 @@ roughly how long it takes.
 | [opt-in dependency install](opt-in-dependency-install.md) | 2026-12-03 | CLI | `env create`, `add`, `set`, `attach`, `adopt`, `open`, `enter`, and `exec` no longer install configured dependencies unless `--install` is passed. |
 | [consolidated storage and in-place archive](consolidated-storage-and-in-place-archive.md) | 2026-12-03 | Storage layout, CLI | Archives stay in place under `~/.xwing/envs/<number>`, evidence consolidates under `~/.xwing/evidence/{envs,projects}`, `.scratch` is an env-local directory, and legacy paths migrate via `xwing env migrate`. |
 | [Go module path](module-path.md) | 2026-12 | Build, update | Rebuild from the new source checkout once. |
+| [Archive cache cleanup](archive-caches.md#cache-paths-removed-on-archive) | 2026-12 | CLI | Move or track work kept in install and cache paths before archiving. |

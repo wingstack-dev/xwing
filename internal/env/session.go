@@ -968,7 +968,7 @@ func archiveSessionModeLocked(s Session, allowSnapshot bool) (Session, error) {
 		repo           RepositoryState
 		source         string
 		oldPath        string
-		sourceSymlinks []string
+		ignoredEntries []string
 		fingerprint    string
 	}
 	var createdRefs []pinnedArchiveRef
@@ -981,6 +981,11 @@ func archiveSessionModeLocked(s Session, allowSnapshot bool) (Session, error) {
 		for i := range repos {
 			origRepo := repos[i]
 			oldPath := origRepo.Path
+			if isRetainedOwnedWorktree(root, origRepo) {
+				if err := pruneArchiveCaches(origRepo); err != nil {
+					return Session{}, rollbackInPlaceArchive(root, createdRefs, relocated, createdSnapshotDir, fmt.Errorf("drop caches for %s: %w", origRepo.Name, err))
+				}
+			}
 			if allowSnapshot {
 				if links, ok := canSnapshotWorktree(origRepo); ok {
 					key := archiveSnapshotKey(oldPath, isReference)
@@ -1005,7 +1010,7 @@ func archiveSessionModeLocked(s Session, allowSnapshot bool) (Session, error) {
 						repo:           origRepo,
 						source:         origRepo.Source,
 						oldPath:        oldPath,
-						sourceSymlinks: links,
+						ignoredEntries: links,
 						fingerprint:    fingerprint,
 					})
 					continue
@@ -1074,7 +1079,7 @@ func archiveSessionModeLocked(s Session, allowSnapshot bool) (Session, error) {
 	}
 	for idx, wt := range snapshotted {
 		linksAfter, stillEligible := canSnapshotWorktree(wt.repo)
-		if !stillEligible || !slices.Equal(linksAfter, wt.sourceSymlinks) {
+		if !stillEligible || !slices.Equal(linksAfter, wt.ignoredEntries) {
 			revertUnremoved(idx)
 			return s, fmt.Errorf("archive saved at %s; worktree %s changed during archive snapshot; preserved on disk for recovery", root, wt.oldPath)
 		}
@@ -1086,7 +1091,7 @@ func archiveSessionModeLocked(s Session, allowSnapshot bool) (Session, error) {
 		if _, rmErr := git(wt.source, "worktree", "remove", "--force", wt.oldPath); rmErr != nil {
 			// safety: Git may have deleted part of the worktree before failing, so its
 			// snapshot is dropped only when the worktree still holds everything it saved.
-			if after, err := snapshotContentFingerprint(wt.oldPath, wt.sourceSymlinks); err == nil && after == wt.fingerprint {
+			if after, err := snapshotContentFingerprint(wt.oldPath, wt.ignoredEntries); err == nil && after == wt.fingerprint {
 				revertUnremoved(idx)
 				return s, fmt.Errorf("archive saved at %s; remove snapshotted worktree %s: %w", root, wt.oldPath, rmErr)
 			}

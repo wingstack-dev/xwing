@@ -117,15 +117,6 @@ func canSnapshotWorktree(repo RepositoryState) ([]string, bool) {
 	if unmerged, err := gitRaw(repo.Path, "ls-files", "-u", "-z"); err != nil || len(unmerged) > 0 {
 		return nil, false
 	}
-	installs, skipped := rebuildableInstalls(repo)
-	if len(skipped) > 0 {
-		return nil, false
-	}
-	for _, modules := range installs {
-		if holdsNestedRepo(modules) {
-			return nil, false
-		}
-	}
 	if !allUntrackedSerializable(repo.Path) {
 		return nil, false
 	}
@@ -170,19 +161,6 @@ func allUntrackedSerializable(repoPath string) bool {
 		}
 	}
 	return true
-}
-
-func isSourceSymlink(repoPath, relative, canonicalSource string) bool {
-	full := filepath.Join(repoPath, filepath.FromSlash(relative))
-	info, err := os.Lstat(full)
-	if err != nil || info.Mode()&os.ModeSymlink == 0 {
-		return false
-	}
-	resolved, err := filepath.EvalSymlinks(full)
-	if err != nil {
-		return false
-	}
-	return pathInside(resolved, canonicalSource)
 }
 
 func hasInProgressGitOperation(repoPath string) bool {
@@ -252,7 +230,7 @@ func readTrackedSnapshotState(repoPath string) (string, string, []byte, []byte, 
 	return strings.TrimSpace(headSHA), status, staged, unstaged, nil
 }
 
-func snapshotContentFingerprint(repoPath string, sourceSymlinks []string) (string, error) {
+func snapshotContentFingerprint(repoPath string, ignoredEntries []string) (string, error) {
 	headSHA, status, staged, unstaged, err := readTrackedSnapshotState(repoPath)
 	if err != nil {
 		return "", err
@@ -269,7 +247,7 @@ func snapshotContentFingerprint(repoPath string, sourceSymlinks []string) (strin
 			untracked = append(untracked, entry)
 		}
 	}
-	for _, link := range sourceSymlinks {
+	for _, link := range ignoredEntries {
 		if link != "" && !seen[link] {
 			seen[link] = true
 			untracked = append(untracked, link)
@@ -297,7 +275,7 @@ func snapshotContentFingerprint(repoPath string, sourceSymlinks []string) (strin
 				return "", err
 			}
 			fmt.Fprintf(h, "file:%s\n", sum)
-		} else {
+		} else if !info.IsDir() {
 			return "", fmt.Errorf("unsupported untracked entry %q", rel)
 		}
 	}
@@ -313,8 +291,8 @@ func snapshotContentFingerprint(repoPath string, sourceSymlinks []string) (strin
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func captureWorktreeSnapshot(sessionID, archiveRoot, key string, repo RepositoryState, isReference bool, sourceSymlinks []string, createdRefs *[]pinnedArchiveRef) (RepositoryState, string, bool, error) {
-	baseline, err := snapshotContentFingerprint(repo.Path, sourceSymlinks)
+func captureWorktreeSnapshot(sessionID, archiveRoot, key string, repo RepositoryState, isReference bool, ignoredEntries []string, createdRefs *[]pinnedArchiveRef) (RepositoryState, string, bool, error) {
+	baseline, err := snapshotContentFingerprint(repo.Path, ignoredEntries)
 	if err != nil {
 		return repo, "", false, fmt.Errorf("fingerprint %s before archive: %w", repo.Name, err)
 	}
@@ -341,7 +319,7 @@ func captureWorktreeSnapshot(sessionID, archiveRoot, key string, repo Repository
 	if err != nil {
 		return repo, "", false, fmt.Errorf("inspect %s status for archive: %w", repo.Name, err)
 	}
-	dirty := strings.TrimSpace(status) != ""
+	dirty := strings.TrimSpace(status) != "" || len(ignoredEntries) > 0
 
 	staged, err := gitRaw(repo.Path, snapshotDiffArgs(true)...)
 	if err != nil {
@@ -363,7 +341,7 @@ func captureWorktreeSnapshot(sessionID, archiveRoot, key string, repo Repository
 			untracked = append(untracked, entry)
 		}
 	}
-	for _, link := range sourceSymlinks {
+	for _, link := range ignoredEntries {
 		if link != "" && !seen[link] {
 			seen[link] = true
 			untracked = append(untracked, link)
@@ -487,7 +465,7 @@ func writeUntrackedTarGz(repoPath string, relPaths []string, dest string, entryD
 			if err != nil {
 				return cleanup(err)
 			}
-		} else if !info.Mode().IsRegular() {
+		} else if !info.Mode().IsRegular() && !info.IsDir() {
 			return cleanup(fmt.Errorf("unsupported untracked entry %q (%s)", rel, info.Mode()))
 		}
 		hdr, err := tar.FileInfoHeader(info, linkTarget)
@@ -668,6 +646,10 @@ func extractUntrackedTarGz(archivePath, destRoot string) error {
 			return err
 		}
 		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if err := os.Mkdir(target, os.FileMode(hdr.Mode)&0o777|0o700); err != nil {
+				return err
+			}
 		case tar.TypeReg:
 			mode := os.FileMode(hdr.Mode) & 0o777
 			if mode == 0 {

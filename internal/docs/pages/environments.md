@@ -108,8 +108,9 @@ and keeping `.scratch`, `.exchange`, and `.evidence` intact). Use `xwing switch
 --all` or `xwing env restore --session <id>` to rehydrate it in place; run
 `xwing env migrate [--dry-run]` once to move older `~/.xwing/archives/<id>`
 archives, flat `~/.xwing/evidence/<id>` directories, and `~/evidence` project
-directories into the consolidated layout. Archiving drops rebuildable `node_modules` installs, so restore
-prints each missing install on stderr with the command that rebuilds it.
+directories into the consolidated layout. Archiving drops `node_modules` at any
+depth and known build caches, protecting Git-tracked files. Restore prints each
+missing rebuildable install on stderr with the command that rebuilds it.
 `xwing env restore --session <id> --install` reinstalls them: declared
 dependencies through their package manager and the rest through `xwing app
 install`. Restore prints only the environment path on stdout either way, and
@@ -220,11 +221,11 @@ pruning), and Sparkwing project evidence under
 cap per archived environment by pruning raw media and archive blobs oldest-first
 while preserving summaries, screenshots, and the `.evidence` symlink; permanent
 deletion unlinks `.evidence` and removes the environment root (including
-`.scratch`) and its evidence directory. Archiving dehydrates repositories
-without unrecognized ignored files as treeless snapshots in place (preserving
-uncommitted diffs, untracked files, and pinned detached HEAD refs) rather than
-keeping full checked-out worktrees; `xwing env restore` recreates the worktrees
-and reapplies the snapshot losslessly. If removing the worktree fails partway,
+`.scratch`) and its evidence directory. Treeless snapshots preserve uncommitted
+diffs, untracked files, retained ignored data, and pinned detached HEAD refs.
+Archive cleanup includes `.vite`, `.turbo`, `.expo`, `.astro`, and `.parcel-cache`.
+Retained ignored data blocks automatic deletion. `xwing env restore` recreates
+the worktrees and reapplies the snapshots. If removing the worktree fails partway,
 the archive keeps the snapshot and says so; remove what is left of the worktree
 and run `git worktree prune` in the source checkout before restoring.
 

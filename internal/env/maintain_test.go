@@ -96,11 +96,11 @@ func TestTrimStorageStopsWhenOnlyRetainedStorageRemains(t *testing.T) {
 }
 
 func TestTrimStorageRemovesArchivedBuildOutput(t *testing.T) {
-	_, session, result := reclaimRepo(t)
-	bundle := filepath.Join(result.Path, "web", ".next", "bundle.js")
+	_, session, _ := reclaimRepo(t)
+	archived := archiveFullTreeForTest(t, session.ID)
+	bundle := filepath.Join(archived.Repositories[0].Path, "web", ".next", "bundle.js")
 	writeTree(t, bundle, strings.Repeat("b", 4096))
 	size := allocated(t, bundle)
-	archived := archiveFullTreeForTest(t, session.ID)
 	now := time.Now().Add(48 * time.Hour)
 	baseline, err := TrimStorage(now, 1<<60, 0, 24*time.Hour, false)
 	if err != nil {
