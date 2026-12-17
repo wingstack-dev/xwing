@@ -24,7 +24,7 @@ Uncommitted, untracked, unrecognized ignored, or hidden work blocks deletion
 unless --discard-work is supplied. External holds (xwing env hold list), dirty
 references, detached member HEADs, and uncertain ownership always block. JSON
 lists the holds under holds.
-Deletion accepts recognized ignored worktree paths and managed dependencies,
+Deletion accepts recognized ignored worktree paths and Git-ignored node_modules,
 regular files directly under .state/, and extra directories at the root or under
 .state/ that are empty or named .claude-scratch, .golangci-cache, .lintcache, .tmp
 or .lint-cache. See xwing docs environments for the

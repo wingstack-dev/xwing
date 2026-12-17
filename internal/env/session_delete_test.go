@@ -58,6 +58,49 @@ func TestDeletePreservesSourceAndBranchesActiveAndArchived(t *testing.T) {
 	}
 }
 
+func TestDeleteArchiveWithAnUndeclaredIgnoredInstall(t *testing.T) {
+	for _, mode := range []string{"explicit", "expiry", "repository in dist"} {
+		t.Run(mode, func(t *testing.T) {
+			nestedRepo := mode == "repository in dist"
+			s := ignoredDataFixture(t, "archived-install", "node_modules/\ndist/\n", nil, nil)
+			s = archiveFullTreeForTest(t, s.ID)
+			root := s.Repositories[0].Path
+			if nestedRepo {
+				nestedRepository(t, filepath.Join(root, "dist/tool"))
+			} else {
+				writeTree(t, filepath.Join(root, "apps/suite/packages/web/node_modules/pkg/index.js"), "ignored\n")
+			}
+
+			now := time.Now().Add(AutoDeleteAfter + time.Hour)
+			lifecycle := AssessLifecycle(s, now)
+			if nestedRepo {
+				if lifecycle.Eligible() || !strings.Contains(strings.Join(lifecycle.Blockers, "\n"), "repository inside ignored data") {
+					t.Errorf("automatic deletion must report the repository in dist: %+v", lifecycle)
+				}
+			} else if !lifecycle.Eligible() {
+				t.Errorf("ignored install blocks automatic deletion: %+v", lifecycle)
+			}
+			if mode == "expiry" {
+				if err := autoDelete(t, s, now); err != nil {
+					t.Fatalf("automatic deletion refused ignored install: %v", err)
+				}
+				if _, err := os.Stat(s.Path); !os.IsNotExist(err) {
+					t.Fatalf("automatic deletion left the archive root: %v", err)
+				}
+				return
+			}
+			report, err := DeleteSession("id:"+s.ID, s.ID, false)
+			if nestedRepo {
+				if err == nil || report.Deleted || !strings.Contains(err.Error(), "repository inside ignored data") {
+					t.Fatalf("deletion must report the repository in dist: %+v, %v", report, err)
+				}
+			} else if err != nil || !report.Deleted {
+				t.Fatalf("ignored install blocks deletion: %+v, %v", report, err)
+			}
+		})
+	}
+}
+
 func TestDeleteGuardsWorkBeforeRemovingAnything(t *testing.T) {
 	for _, kind := range []string{"untracked", "ignored", "hidden"} {
 		t.Run(kind, func(t *testing.T) {
@@ -419,14 +462,6 @@ func TestDeleteAppInstallGeneratedFiles(t *testing.T) {
 		{name: "env file", blocker: ".env"},
 		{name: "unknown ignored", blocker: "private/"},
 		{name: "untracked", blocker: "notes.txt"},
-		{name: "unowned modules", blocker: "other/node_modules/"},
-		{name: "excluded workspace", blocker: "apps/web/node_modules/"},
-		{name: "unsupported workspace syntax", blocker: "apps/web/node_modules/"},
-		{name: "unsupported workspace", blocker: "apps/web/node_modules/"},
-		{name: "invalid workspace", blocker: "apps/web/node_modules/"},
-		{name: "outside workspace", blocker: "tools/node_modules/"},
-		{name: "hidden fixture", blocker: ".repos/fixture/node_modules/"},
-		{name: "tracked modules", blocker: "apps/web/node_modules/"},
 		{name: "modules symlink", blocker: "apps/web/node_modules"},
 		{name: "marker symlink", blocker: ".setup/done"},
 		{name: "marker directory", blocker: ".setup/done/"},
@@ -444,7 +479,6 @@ func TestDeleteAppInstallGeneratedFiles(t *testing.T) {
 		{name: "root output"},
 		{name: "multiple outputs"},
 		{name: "nonempty conventional output", blocker: "next-env.d.ts"},
-		{name: "untracked lockfile", blocker: "node_modules/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := deleteFixture(t)
@@ -486,18 +520,6 @@ func TestDeleteAppInstallGeneratedFiles(t *testing.T) {
 			if tc.name == "multiple outputs" {
 				files[".xwing-env.yaml"] = "project: demo\ncommands:\n  install:\n    argv: [echo, ready]\n    outputs: [.setup/done, .setup/other]\n"
 			}
-			if tc.name == "excluded workspace" {
-				files["pnpm-workspace.yaml"] = "packages: [apps/*, '!apps/web']\n"
-			}
-			if tc.name == "unsupported workspace" {
-				files["pnpm-workspace.yaml"] = "packages: [apps/**]\n"
-			}
-			if tc.name == "unsupported workspace syntax" {
-				files["pnpm-workspace.yaml"] = "packages: ['apps/[!w]eb']\n"
-			}
-			if tc.name == "invalid workspace" {
-				files["pnpm-workspace.yaml"] = "packages: broken\n"
-			}
 			if tc.name == "ignored contents" || tc.name == "content-only user data" {
 				files[".gitignore"] = "**/node_modules/*\n.setup/*\n"
 			}
@@ -507,18 +529,10 @@ func TestDeleteAppInstallGeneratedFiles(t *testing.T) {
 			for path, content := range files {
 				writeTree(t, filepath.Join(repo, path), content)
 			}
-			mustGit(t, repo, "add", ".gitignore", "setup.sh", "package.json", "apps/web/package.json", ".repos/fixture/package.json", "pnpm-workspace.yaml", "tools/package.json")
+			mustGit(t, repo, "add", ".gitignore", "setup.sh", "package.json", "apps/web/package.json", ".repos/fixture/package.json", "pnpm-workspace.yaml", "tools/package.json", "pnpm-lock.yaml")
 			if tc.name != "untracked manifest" {
 				mustGit(t, repo, "add", ".xwing-env.yaml")
 			}
-			if tc.name != "untracked lockfile" {
-				mustGit(t, repo, "add", "pnpm-lock.yaml")
-			}
-			if tc.name == "tracked modules" {
-				writeTree(t, filepath.Join(repo, "apps/web/node_modules/kept.txt"), "tracked\n")
-				mustGit(t, repo, "add", "-f", "apps/web/node_modules/kept.txt")
-			}
-
 			mustGit(t, repo, "commit", "-m", "declare app install")
 			writeTree(t, filepath.Join(repo, "node_modules/.modules.yaml"), "installed\n")
 			if tc.name == "modules symlink" {
@@ -567,7 +581,7 @@ func TestDeleteAppInstallGeneratedFiles(t *testing.T) {
 				writeTree(t, filepath.Join(repo, ".setup/running"), "123\n")
 			case "env file":
 				writeTree(t, filepath.Join(repo, ".env"), "private\n")
-			case "unknown ignored", "untracked", "unowned modules", "hidden fixture", "outside workspace":
+			case "unknown ignored", "untracked":
 				writeTree(t, filepath.Join(repo, tc.blocker, "payload"), "private\n")
 			}
 			report, err := PreviewDelete("id:"+s.ID, false)

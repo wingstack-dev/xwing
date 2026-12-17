@@ -325,18 +325,13 @@ repository (a `.git` directory or file, a bare Git repository, or Mercurial,
 Jujutsu, Subversion, Bazaar, Darcs, Pijul or Fossil metadata) is kept, as is
 one inside another repository nested in the worktree, whose files are that
 repository's work even where the outer repository ignores them. Removal checks
-all of that again. `--dependencies` additionally reports each `node_modules` tree
-that a `config.yaml` dependency or the repository's `.xwing-env.yaml` `install`
-command rebuilds from a lockfile that remains; `xwing env repair` or `xwing app
-install` reinstalls it. An install command owns the trees under its working
-directory whose lockfile is tracked. Every other `node_modules` tree it finds is
-listed as skipped with the reason: nothing rebuilds it, its lockfile is missing
-or untracked, the repository cannot be read, Git does not ignore the whole
-directory or tracks a file in it under any letter case, or a symlink or another
-repository lies between it and its worktree. Removal repeats every check
-against the worktree as it is then, so a lockfile or install command removed
-since the report keeps the install, and it also keeps an install holding a
-repository of any kind named above. A candidate
+all of that again. With `--dependencies`, reclaim also reports Git-ignored
+`node_modules` directories at any depth. No lockfile, dependency declaration,
+or install command is required. In trees with tracked files, reclaim reports
+only ignored files and subtrees. Removal checks Git again and keeps tracked
+paths and installs inside another repository. To reinstall, run the
+repository's install steps, `xwing env repair` for declared dependencies, or
+`xwing app install` for an app install command. A candidate
 tool tree whose environment no longer exists is always reported, because no
 command resolves a launcher from it.
 
@@ -558,8 +553,9 @@ holds the archive or fails because the environment is gone. `gc`, `env delete
 --dry-run`, `env show` and `env doctor` name each hold with the command that
 releases it. Release a hold whose application is gone with `xwing env hold
 release`; `--session id:<immutable-id>` also releases a hold left on an
-environment that no longer exists. `env reclaim` and `env maintain` still recover
-build output and rebuildable installs from held environments.
+environment that no longer exists. `env reclaim` and `env maintain` can still
+recover build output from held environments. `env reclaim --dependencies`
+can also remove their Git-ignored installs.
 
 ### Integration bundles
 
@@ -616,15 +612,8 @@ Inside a worktree, deletion accepts these paths only when Git ignores them:
 - Any ignored file inside a directory with one of the output names above, for a
   repository that ignores the directory's contents rather than the directory.
 - Terraform provider pin files named `.terraform.lock.hcl`.
-- Managed `node_modules` directories for declared dependencies.
-- App-owned `node_modules` directories beside a tracked `package.json`, under
-  a tracked npm or pnpm lockfile root covered by a valid `commands.install`.
-  Nested packages must match a tracked `pnpm-workspace.yaml` package pattern
-  under a tracked `pnpm-lock.yaml`; an npm lockfile root covers only its own
-  `node_modules`.
-  Exclusions apply. Only literal paths and single-level `*` patterns qualify.
-  Unsupported patterns, invalid workspace declarations,
-  hidden fixtures, symlinks and directories containing tracked paths stay guarded.
+- Git-ignored `node_modules` directories at any depth. Symlinks named
+  `node_modules` and directories where Git ignores only the contents stay guarded.
 - Exact files declared in `commands.install.outputs` in a tracked application
   manifest. Paths are relative to the manifest directory, regardless of the
   command's `dir`. Each output must be an untracked regular empty file contained

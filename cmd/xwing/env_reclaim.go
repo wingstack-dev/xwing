@@ -75,19 +75,11 @@ type reclaimSummary struct {
 	Applied   bool  `json:"applied"`
 	Removed   int   `json:"removed"`
 	Reclaimed int64 `json:"reclaimed_bytes"`
-	Skipped   int   `json:"skipped,omitempty"`
 	// Unreadable counts entries the pass could not read and left in place.
 	Unreadable int `json:"unreadable,omitempty"`
 }
 
-// skippedRecord follows the items in JSON output, one per dependency tree a
-// pass left alone.
-type skippedRecord struct {
-	Kind string `json:"kind"`
-	env.SkippedInstall
-}
-
-const envReclaimHelp = `Recover disk from rebuildable environment data and exchange scratch.
+const envReclaimHelp = `Recover disk from ignored environment data and exchange scratch.
 
 Usage:
   xwing env reclaim [--idle <duration>] [--older-than <duration>] [--dependencies] [--apply] [-o pretty|json|plain]
@@ -107,9 +99,9 @@ Five kinds are reported:
                     envelopes, receipts, and artifacts directories
   command-scratch   a completed owned env exec --scratch scope; active and
                     uncertain owners are preserved
-  dependencies      a node_modules tree that a config.yaml dependency or the
-                    repository's .xwing-env.yaml install command rebuilds from
-                    a lockfile that remains, reported only with --dependencies
+  dependencies      Git-ignored node_modules directories at any depth, only
+                    with --dependencies; in trees with tracked files, only
+                    ignored files and subtrees are reported
   orphan-candidate  a candidate tool tree whose environment no longer exists
 
 Two windows bound a pass, and storage is reported only when both hold. --idle
@@ -124,12 +116,9 @@ scratch ignores both windows after ownership confirms cleanup.
 Durations accept w and d alongside Go's units, combined where it helps: 7d, 4h,
 1w, 90m, 1w2d, 3h30m.
 
-With --dependencies, reclaim also lists each node_modules tree it found but
-leaves alone, with the reason: no declaration or install command rebuilds it,
-its lockfile is missing or untracked, the repository cannot be read, Git does
-not ignore the whole directory or tracks a file in it, or a symlink or another
-repository lies between it and its worktree. Removal repeats every check
-against the worktree as it is then and keeps an install holding a repository.
+Git-ignored installs qualify without a lockfile or install command. Removal
+checks Git again and keeps tracked paths and installs inside another repository.
+External holds do not prevent reclaim.
 
 Sizes count the blocks deletion frees, not file lengths. Files with further hard
 links count only when every link is reclaimed, and a pnpm virtual store on the
@@ -149,13 +138,12 @@ Flags:
   --idle <duration>        how long an environment must be idle (default: 7d)
   --older-than <duration>  how long the storage itself must be untouched
                            (default: 0, which accepts any age)
-  --dependencies           also report installs a lockfile can rebuild
+  --dependencies           also report Git-ignored node_modules
   --apply                  remove the reported storage
   -o <fmt>                 output format: pretty|json|plain (json when piped)
 
 JSON output leads with a one-line summary object, then one object per item,
-then one skipped-dependencies object per tree left alone, then one unreadable
-object per entry the pass could not read.
+then one unreadable object per entry the pass could not read.
 `
 
 func cmdEnvReclaim(args []string) error {
@@ -196,7 +184,7 @@ func runEnvReclaim(w io.Writer, opts env.ReclaimOptions, apply bool, out string)
 	if err != nil {
 		return err
 	}
-	summary := reclaimSummary{Scanned: report.Scanned, Items: len(report.Items), Bytes: report.Bytes, Applied: apply, Skipped: len(report.Skipped), Unreadable: len(report.Unreadable)}
+	summary := reclaimSummary{Scanned: report.Scanned, Items: len(report.Items), Bytes: report.Bytes, Applied: apply, Unreadable: len(report.Unreadable)}
 	var failures []error
 	removed := make([]bool, len(report.Items))
 	if apply {
@@ -285,11 +273,6 @@ func printReclaimReport(w io.Writer, summary reclaimSummary, report env.ReclaimR
 				return err
 			}
 		}
-		for _, skipped := range report.Skipped {
-			if err := encoder.Encode(skippedRecord{Kind: "skipped-dependencies", SkippedInstall: skipped}); err != nil {
-				return err
-			}
-		}
 		return encodeUnreadable(encoder, report.Unreadable)
 	}
 	for i, item := range report.Items {
@@ -305,9 +288,6 @@ func printReclaimReport(w io.Writer, summary reclaimSummary, report env.ReclaimR
 			where = item.SessionID
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", verb, item.Kind, humanBytes(item.Bytes), where, item.Path)
-	}
-	for _, skipped := range report.Skipped {
-		fmt.Fprintf(w, "skipped\t%s\t%s\t%s\t%s\n", env.ReclaimDependencies, skipped.Repo, skipped.Path, skipped.Reason)
 	}
 	printUnreadable(w, report.Unreadable)
 	note := unreadableNote(summary.Unreadable)

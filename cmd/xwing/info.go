@@ -155,7 +155,7 @@ func nextSteps(home string) []infoStep {
 		infoStep{Command: "xwing env create --name <session-or-group> [--ticket <key>]", Purpose: "create an optional ticket-backed, group-backed, or ticketless session"},
 		infoStep{Command: "xwing env add --session <id|name|ticket> --repo <path-or-name>", Purpose: "add a repository to a session"},
 		infoStep{Command: "xwing env gc", Purpose: "list environments due for automatic archiving or deletion (--apply performs them)"},
-		infoStep{Command: "xwing env reclaim", Purpose: "report build output, exchange scratch, rebuildable installs and orphaned candidates (--apply removes them)"},
+		infoStep{Command: "xwing env reclaim", Purpose: "report build output, exchange scratch, Git-ignored node_modules and orphaned candidates (--apply removes them)"},
 		infoStep{Command: "xwing env maintain --dry-run", Purpose: "report Go cache and environment storage trims, worktree junk, idle environments and leftover containers"},
 		infoStep{Command: "xwing env adopt --branch <branch>", Purpose: "bring existing work into an isolated environment"},
 		infoStep{Command: "xwing config env inspect", Purpose: "inspect project application profiles without exposing secrets"},
@@ -290,7 +290,7 @@ CLI.
 - ` + "`xwing env hold register|release|list --session <id> --owner <owner> --key <key>`" + ` -- keep an environment for external work such as agent threads; holds block automatic cleanup and explicit archive, close, delete and remove until released, and a registration that arrives during retirement waits for it
 - ` + "`xwing env pin|unpin [--session <ref>] [--reason <text>]`" + ` -- pin or unpin an environment against automatic archiving, disk-pressure reaping, and deletion (user hold ` + "`user/pin`" + `)
 - ` + "`xwing env gc`" + ` -- list environments inactive for maintenance.archive_after_days, default 14 (archived in place) and archives past maintenance.delete_archive_after_days, default 30, with no unsaved work (deleted); ` + "`--apply`" + ` performs them
-- ` + "`xwing env reclaim`" + ` -- report ignored build output, foreign exchange scratch, rebuildable installs (` + "`--dependencies`" + `) and orphaned candidate trees, keeping every environment and handoff; ` + "`--idle`" + ` and ` + "`--older-than`" + ` bound how stale the environment and the storage must be (durations accept ` + "`d`" + ` and ` + "`w`" + `), and ` + "`--apply`" + ` removes it
+- ` + "`xwing env reclaim`" + ` -- report ignored build output, foreign exchange scratch, Git-ignored node_modules (` + "`--dependencies`" + `) and orphaned candidate trees, keeping every environment and handoff; ` + "`--idle`" + ` and ` + "`--older-than`" + ` bound how stale the environment and the storage must be (durations accept ` + "`d`" + ` and ` + "`w`" + `), and ` + "`--apply`" + ` removes it
 - ` + "`xwing env maintain`" + ` -- trim the shared Go build cache and reclaim environment storage to their configured limits (dehydrating oldest idle unheld environments in place under disk pressure), remove listed worktree junk, and list idle environments and leftover agent containers; commands that add disk run it in the background, ` + "`--dry-run`" + ` reports sizes, ` + "`--install-timer`" + ` installs a systemd user timer on Linux or a launchd agent on macOS
 - ` + "`xwing env prune <path-or-id>`" + ` -- forget one whose checkout is already gone (idempotent; the retry half of remove)
 - ` + "`xwing env remove --session <id|name|ticket>`" + ` -- remove a whole session, including one that holds no worktree yet

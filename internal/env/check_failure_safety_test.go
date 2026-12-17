@@ -156,15 +156,18 @@ func TestArchiveDeletionKeepsFilesWrittenInsideTheRetentionWindow(t *testing.T) 
 }
 
 func TestReclaimKeepsStorageWrittenAfterTheReport(t *testing.T) {
-	s := ignoredDataFixture(t, "stale-age", "dist/\n.tmp/\n", nil, map[string]string{"dist/app.js": "built\n", ".tmp/old.txt": "old\n"})
+	s := ignoredDataFixture(t, "stale-age", "dist/\n.tmp/\nnode_modules/\n", nil, map[string]string{
+		"dist/app.js": "built\n", ".tmp/old.txt": "old\n", "packages/web/node_modules/installed.js": "old\n",
+	})
 	worktree := s.Repositories[0].Path
+	modules := filepath.Join(worktree, "packages/web/node_modules")
 	exchange := filepath.Join(SessionStoragePath(s), ".exchange", "scratch")
 	writeTree(t, filepath.Join(exchange, "old.txt"), "old\n")
 	past := time.Now().Add(-48 * time.Hour)
-	for _, dir := range []string{filepath.Join(worktree, "dist"), filepath.Join(worktree, ".tmp"), exchange} {
+	for _, dir := range []string{filepath.Join(worktree, "dist"), filepath.Join(worktree, ".tmp"), exchange, modules} {
 		_ = filepath.Walk(dir, func(path string, _ os.FileInfo, _ error) error { return os.Chtimes(path, past, past) })
 	}
-	report, err := ReclaimableItems(ReclaimOptions{Now: time.Now()})
+	report, err := ReclaimableItems(ReclaimOptions{Now: time.Now(), Dependencies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +175,7 @@ func TestReclaimKeepsStorageWrittenAfterTheReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{filepath.Join(worktree, "dist"): true, filepath.Join(worktree, ".tmp"): true, exchange: true}
+	want := map[string]bool{filepath.Join(worktree, "dist"): true, filepath.Join(worktree, ".tmp"): true, exchange: true, modules: true}
 	found := 0
 	for _, item := range append(report.Items, junk...) {
 		if !want[item.Path] {

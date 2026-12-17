@@ -218,11 +218,11 @@ func reclaimItemAt(t *testing.T, path string) Reclaimable {
 			return item
 		}
 	}
-	t.Fatalf("items %+v skipped %+v miss %s", report.Items, report.Skipped, path)
+	t.Fatalf("items %+v miss %s", report.Items, path)
 	return Reclaimable{}
 }
 
-func TestReclaimRechecksRebuildabilityBeforeRemoving(t *testing.T) {
+func TestReclaimStillRemovesInstallWhenRebuildabilityChanges(t *testing.T) {
 	cases := map[string]func(t *testing.T, worktree string){
 		"tracked lockfile removed": func(t *testing.T, worktree string) {
 			mustGit(t, worktree, "rm", "-q", "pnpm-lock.yaml")
@@ -239,17 +239,17 @@ func TestReclaimRechecksRebuildabilityBeforeRemoving(t *testing.T) {
 			modules := filepath.Join(worktree.Path, "node_modules")
 			item := reclaimItemAt(t, modules)
 			change(t, worktree.Path)
-			if err := Reclaim(item); err == nil {
-				t.Fatal("reclaim removed an install nothing can rebuild any more")
+			if err := Reclaim(item); err != nil {
+				t.Fatalf("reclaim refused ignored install: %v", err)
 			}
-			if _, err := os.Stat(filepath.Join(modules, ".pnpm", "pkg", "index.js")); err != nil {
-				t.Fatalf("install lost: %v", err)
+			if _, err := os.Stat(modules); !os.IsNotExist(err) {
+				t.Fatalf("install survives reclaim: %v", err)
 			}
 		})
 	}
 }
 
-func TestInstallsHoldingAnyRepositoryShapeStayGuarded(t *testing.T) {
+func TestIgnoredInstallsCanContainRepositories(t *testing.T) {
 	shapes := map[string]func(t *testing.T, worktree, dir string){
 		"bare clone": func(t *testing.T, worktree, dir string) {
 			mustGit(t, worktree, "clone", "-q", "--bare", worktree, dir)
@@ -266,29 +266,15 @@ func TestInstallsHoldingAnyRepositoryShapeStayGuarded(t *testing.T) {
 			t.Setenv("XWING_HOME", t.TempDir())
 			_, worktree := appInstallRepo(t, appInstallManifest, true)
 			modules := filepath.Join(worktree.Path, "node_modules")
-			item := reclaimItemAt(t, modules)
 			make(t, worktree.Path, filepath.Join(modules, "tool"))
-			if err := Reclaim(item); err == nil {
-				t.Fatal("reclaim removed an install holding a repository")
+			item := reclaimItemAt(t, modules)
+			if err := Reclaim(item); err != nil {
+				t.Fatalf("reclaim refused an ignored install: %v", err)
 			}
-			if err := archiveDisposableFiles(worktree); err == nil {
-				t.Fatal("deletion would discard an install holding a repository")
+			if err := archiveDisposableFiles(worktree); err != nil {
+				t.Fatalf("deletion refused an ignored install: %v", err)
 			}
 		})
-	}
-}
-
-func TestWorkspaceMembershipNeedsAPnpmLockfile(t *testing.T) {
-	s := ignoredDataFixture(t, "npm-root", "node_modules/\n", map[string]string{
-		".xwing-env.yaml":        appInstallManifest,
-		"setup.sh":               "npm ci\n",
-		"package.json":           "{}\n",
-		"package-lock.json":      "{}\n",
-		"pnpm-workspace.yaml":    "packages: [apps/*]\n",
-		"apps/site/package.json": "{}\n",
-	}, map[string]string{"apps/site/node_modules/my-lib/index.js": "mine\n"})
-	if err := archiveDisposableFiles(s.Repositories[0]); err == nil {
-		t.Fatal("deletion would discard a workspace install no pnpm lockfile rebuilds")
 	}
 }
 

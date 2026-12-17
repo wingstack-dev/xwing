@@ -63,3 +63,4 @@ roughly how long it takes.
 | [consolidated storage and in-place archive](consolidated-storage-and-in-place-archive.md) | 2026-12-03 | Storage layout, CLI | Archives stay in place under `~/.xwing/envs/<number>`, evidence consolidates under `~/.xwing/evidence/{envs,projects}`, `.scratch` is an env-local directory, and legacy paths migrate via `xwing env migrate`. |
 | [Go module path](module-path.md) | 2026-12 | Build, update | Rebuild from the new source checkout once. |
 | [Archive cache cleanup](archive-caches.md#cache-paths-removed-on-archive) | 2026-12 | CLI | Move or track work kept in install and cache paths before archiving. |
+| [Dependency cleanup](ignored-dependency-cleanup.md#git-ignored-node_modules) | 2026-12 | CLI | Reclaim and permanent deletion accept Git-ignored dependency directories without a rebuildability check. |

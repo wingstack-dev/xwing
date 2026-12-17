@@ -185,7 +185,7 @@ loses no work: every worktree is clean with no untracked files or unrecognized
 ignored data, every attached branch's commits are on a remote-tracking branch,
 and the `xwing env delete` guards pass. Git branches, source repositories, app
 logs, and candidate runtime data remain. Deletion accepts recognized ignored
-worktree paths and managed dependencies, plus regular files directly under
+worktree paths and Git-ignored `node_modules` at any depth, plus regular files directly under
 `.state/`. Extra directories at the root or under `.state/` must be empty or
 named `.claude-scratch`, `.golangci-cache`, `.lintcache`, `.tmp` or `.lint-cache`.
 See the [deletion rules](internal/docs/pages/environments.md#deletion-rules)
@@ -607,9 +607,9 @@ Inside an environment, `add`, `status`, `refresh`, `enter`, `exec`, and `policy`
   activity, and fails rather than printing a partial list when a manifest or
   hold file is unreadable.
 - **reclaim** reports ignored build output, foreign `.exchange` scratch entries,
-  orphaned candidates, and with `--dependencies` the `node_modules` installs a
-  declared dependency or the repository's install command rebuilds, listing the
-  ones it skips and why, across active and archived environments. Sizes count
+  orphaned candidates, and with `--dependencies` Git-ignored `node_modules`
+  directories at any depth across active and archived environments. It keeps
+  tracked files inside those directories. Sizes count
   the blocks deletion frees, treating hard links and a pnpm store on the same
   device as shared. `--apply`
   removes them. Handoff `envelopes`, `receipts`, and `artifacts` stay intact.

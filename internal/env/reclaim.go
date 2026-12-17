@@ -73,7 +73,7 @@ func disposableName(path string) bool {
 	return false
 }
 
-// Reclaimable is rebuildable output or scratch that a reclaim pass may remove.
+// Reclaimable is storage that a reclaim pass may remove.
 type Reclaimable struct {
 	SessionID string `json:"session_id"`
 	Number    int    `json:"number,omitempty"`
@@ -96,25 +96,22 @@ type Reclaimable struct {
 type ReclaimOptions struct {
 	Now  time.Time
 	Idle time.Duration
-	// Dependencies includes installs a declared lockfile can rebuild.
+	// Dependencies includes Git-ignored node_modules installs.
 	Dependencies bool
 	// OlderThan keeps storage whose newest file is younger than this, which is
 	// what separates an artifact a build still depends on from a stale one.
 	OlderThan time.Duration
 }
 
-// ReclaimReport is what a pass found, newest environments last. Skipped lists
-// the dependency trees a dependency pass found but cannot prove rebuildable,
-// and Unreadable the entries it could not read and so left alone.
+// ReclaimReport is what a pass found, including entries it could not read.
 type ReclaimReport struct {
 	Scanned    int
 	Items      []Reclaimable
 	Bytes      int64
-	Skipped    []SkippedInstall
 	Unreadable []Unreadable
 }
 
-// ReclaimableItems reports rebuildable output and scratch. It reads and
+// ReclaimableItems reports disposable storage. It reads and
 // measures; nothing is removed until the caller passes an item to Reclaim.
 func ReclaimableItems(opts ReclaimOptions) (ReclaimReport, error) {
 	sessions, archived, unreadable, err := ScanEnvironments()
@@ -135,9 +132,7 @@ func ReclaimableItems(opts ReclaimOptions) (ReclaimReport, error) {
 		}
 		days := int(idle.Hours() / 24)
 		for _, repo := range sessionWorktrees(s) {
-			items, skipped := repoReclaimables(s, repo, days, opts.Dependencies, before, scan)
-			report.Items = append(report.Items, items...)
-			report.Skipped = append(report.Skipped, skipped...)
+			report.Items = append(report.Items, repoReclaimables(s, repo, days, opts.Dependencies, before, scan)...)
 		}
 		report.Items = append(report.Items, exchangeReclaimables(s, days, before, scan)...)
 	}
@@ -199,25 +194,15 @@ func exchangeReclaimables(s Session, idleDays int, before time.Time, scan *stora
 	return items
 }
 
-// repoReclaimables reports one worktree's rebuildable storage. A dependency
-// install counts only while the lockfile a declared dependency or the
-// repository's install command rebuilds it from remains; other installs are
-// returned as skipped. Install paths are never matched as build output. An
-// install inside reported build output is left to that item, so no file is
-// measured twice.
-func repoReclaimables(s Session, repo RepositoryState, idleDays int, withDeps bool, before time.Time, scan *storageScan) ([]Reclaimable, []SkippedInstall) {
+func repoReclaimables(s Session, repo RepositoryState, idleDays int, withDeps bool, before time.Time, scan *storageScan) []Reclaimable {
 	root := repo.Path
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
-		return nil, nil
+	if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+		return nil
 	}
 	var items []Reclaimable
-	declared := map[string]bool{}
-	for _, dep := range repo.Dependencies {
-		declared[filepath.Join(root, dep.Path, "node_modules")] = true
-	}
 	names := maps.Clone(outputDirs)
 	maps.Copy(names, scratchDirs)
-	for _, path := range removableOutputDirs(repo, ignoredDirs(root, names, declared, scan)) {
+	for _, path := range removableOutputDirs(repo, ignoredDirs(root, names, nil, scan)) {
 		if stats, ok := scan.stats(path); ok && !stats.newest.After(before) {
 			items = append(items, Reclaimable{
 				SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
@@ -227,29 +212,97 @@ func repoReclaimables(s Session, repo RepositoryState, idleDays int, withDeps bo
 		}
 	}
 	if !withDeps {
-		return items, nil
+		return items
 	}
-	installs, skippedPaths := rebuildableInstalls(repo)
-	for _, modules := range installs {
-		if insideAny(modules, items) {
-			continue
+	tracked, err := trackedFiles(repo)
+	if err != nil {
+		return items
+	}
+
+	outputs := items
+	var install string
+	_ = filepath.WalkDir(root, func(full string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if !os.IsNotExist(err) {
+				scan.unreadable = append(scan.unreadable, unreadableEntry(full, err))
+			}
+			return nil
 		}
-		if stats, ok := scan.stats(modules); ok && !stats.newest.After(before) {
-			items = append(items, Reclaimable{
-				SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
-				Kind: ReclaimDependencies, Path: modules, Bytes: stats.bytes + scan.links.claim(stats.linked), IdleDays: idleDays,
-				Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats, repo: repo,
-			})
+		if full == root {
+			return nil
+		}
+		if install == "" || !strings.HasPrefix(full, install+string(filepath.Separator)) {
+			if !entry.IsDir() {
+				return nil
+			}
+			if insideAny(full, outputs) {
+				return filepath.SkipDir
+			}
+			if entry.Name() == "node_modules" && installIgnored(root, full) {
+				install = full
+			} else if entry.Name() == ".git" || repositoryAt(full) {
+				return filepath.SkipDir
+			} else {
+				return nil
+			}
+		}
+		relative, _ := filepath.Rel(root, full)
+		if holdsTrackedFile(filepath.ToSlash(relative), tracked) {
+			if entry.IsDir() && full != install && repositoryAt(full) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if gitIgnores(root, full) {
+			var stats treeStats
+			var ok bool
+			if entry.IsDir() {
+				stats, ok = scan.stats(full)
+			} else if info, err := entry.Info(); err == nil {
+				stats.newest = info.ModTime()
+				stats.addFile(info)
+				ok = true
+			} else if !os.IsNotExist(err) {
+				scan.unreadable = append(scan.unreadable, unreadableEntry(full, err))
+			}
+			if ok && !stats.newest.After(before) {
+				items = append(items, Reclaimable{
+					SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
+					Kind: ReclaimDependencies, Path: full, Bytes: stats.bytes + scan.links.claim(stats.linked), IdleDays: idleDays,
+					Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats, repo: repo,
+				})
+			}
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+		}
+		return nil
+	})
+	return items
+}
+
+// installIgnored checks the directory's ignore rule even when its index entries
+// would otherwise hide that rule. The removal candidate gets a separate check.
+func installIgnored(root, dir string) bool {
+	ignored, err := gitIgnoreCheck(root, dir, "--no-index")
+	return err == nil && ignored
+}
+
+func insideIgnoredInstall(root, full string) bool {
+	relative, err := filepath.Rel(root, full)
+	if err != nil || !filepath.IsLocal(relative) {
+		return false
+	}
+	for dir := relative; dir != "."; dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == "node_modules" {
+			modules := filepath.Join(root, dir)
+			info, err := os.Lstat(modules)
+			if err == nil && info.IsDir() && !repositoryBetween(root, modules) && installIgnored(root, modules) {
+				return true
+			}
 		}
 	}
-	var skipped []SkippedInstall
-	for path, reason := range skippedPaths {
-		if !insideAny(path, items) {
-			skipped = append(skipped, SkippedInstall{SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name, Path: path, Reason: reason})
-		}
-	}
-	sort.Slice(skipped, func(i, j int) bool { return skipped[i].Path < skipped[j].Path })
-	return items, skipped
+	return false
 }
 
 // ignoredDirs skips matched trees so nested output is never counted twice. A
@@ -393,8 +446,9 @@ func gitIgnores(repo, path string) bool {
 
 // gitIgnoreCheck asks Git whether it ignores path. Exit status 1 means it does
 // not; any other failure is an error, never an answer.
-func gitIgnoreCheck(repo, path string) (bool, error) {
-	command := gitenv.CommandContext(gitContext(), repo, "check-ignore", "-q", "--", path)
+func gitIgnoreCheck(repo, path string, options ...string) (bool, error) {
+	args := append([]string{"check-ignore", "-q"}, options...)
+	command := gitenv.CommandContext(gitContext(), repo, append(args, "--", path)...)
 	command.WaitDelay = gitWaitDelay
 	err := command.Run()
 	var exit *exec.ExitError
@@ -684,6 +738,9 @@ func Reclaim(item Reclaimable) error {
 		// safety: resolve the parent, since removing a scratch symlink removes only the link.
 		inspect = filepath.Dir(item.Path)
 	}
+	if item.Kind == ReclaimDependencies {
+		inspect = filepath.Dir(item.Path)
+	}
 	real, err := filepath.EvalSymlinks(inspect)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -712,7 +769,7 @@ func Reclaim(item Reclaimable) error {
 	if err != nil {
 		return fmt.Errorf("inspect %s: %w", item.Path, err)
 	}
-	if item.Kind != ReclaimScratch && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+	if item.Kind != ReclaimScratch && item.Kind != ReclaimDependencies && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
 		return fmt.Errorf("%s is no longer a plain directory", item.Path)
 	}
 	if info.IsDir() {
@@ -734,7 +791,20 @@ func Reclaim(item Reclaimable) error {
 	}
 	switch item.Kind {
 	case ReclaimDependencies:
-		return removeInstall(item.repo, item.Path)
+		root := item.repo.Path
+		probe := item.Path
+		if info.Mode()&os.ModeSymlink != 0 {
+			probe = filepath.Dir(probe)
+		}
+		tracked, err := trackedFiles(item.repo)
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(root, item.Path)
+		if err != nil || deleteContained(root, probe, false) != nil || holdsTrackedFile(filepath.ToSlash(relative), tracked) ||
+			!insideIgnoredInstall(root, item.Path) || !gitIgnores(root, item.Path) || repositoryBetween(root, item.Path) {
+			return fmt.Errorf("keep %s: no longer an ignored dependency path clear of tracked files", item.Path)
+		}
 	case ReclaimBuildOutput, ReclaimJunk:
 		if err := outputDirectoryKept(item.repo, item.Path); err != nil {
 			return fmt.Errorf("keep %s: %w", item.Path, err)

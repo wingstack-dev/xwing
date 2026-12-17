@@ -275,7 +275,7 @@ func TestReclaimArchivedOutputAndScratchKeepsHandoffs(t *testing.T) {
 	}
 }
 
-func TestReclaimReportsDependenciesOnlyWhenAskedAndRebuildable(t *testing.T) {
+func TestReclaimReportsDependenciesOnlyWhenAsked(t *testing.T) {
 	repo := setupRepo(t)
 	writeFile(t, filepath.Join(repo, ".gitignore"), "node_modules/\n")
 	web := filepath.Join(repo, "web")
@@ -326,16 +326,6 @@ func TestReclaimReportsDependenciesOnlyWhenAskedAndRebuildable(t *testing.T) {
 	if err := os.Remove(filepath.Join(result.Path, "web", "package-lock.json")); err != nil {
 		t.Fatal(err)
 	}
-	noLock, err := ReclaimableItems(ReclaimOptions{Now: time.Now(), Idle: 0, Dependencies: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range noLock.Items {
-		if item.Path == modules {
-			t.Fatalf("install without a lockfile reported as rebuildable: %+v", item)
-		}
-	}
-	writeFile(t, filepath.Join(result.Path, "web", "package-lock.json"), "{}\n")
 	for _, kind := range []string{"file", "symlink"} {
 		if err := os.RemoveAll(modules); err != nil {
 			t.Fatal(err)

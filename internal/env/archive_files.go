@@ -93,22 +93,7 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 	if err != nil {
 		return nil, fmt.Errorf("inspect ignored files in %s: %w", repo.Name, err)
 	}
-	managed := map[string]bool{}
-	for _, dependency := range repo.Dependencies {
-		if _, adapted := packageManagers[dependency.Manager]; !adapted || !filepath.IsLocal(dependency.Path) {
-			continue
-		}
-		dir := filepath.Join(repo.Path, dependency.Path, "node_modules")
-		info, err := os.Lstat(dir)
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			continue
-		}
-		if err := ownedArchiveWorktree(repo.Path, dir); err == nil {
-			rel, _ := filepath.Rel(repo.Path, dir)
-			managed[filepath.ToSlash(rel)] = true
-		}
-	}
-	appManaged, outputs := appDisposablePaths(repo, trackedPaths)
+	outputs := appDisposableOutputs(repo, trackedPaths)
 	for _, relative := range []string{".sparkwing/.tools", ".sparkwing/cache", ".sparkwing/jobs/.sparkwing/cache"} {
 		outputs[relative] = plainGeneratedDirectory(repo.Path, relative, trackedPaths)
 	}
@@ -138,6 +123,9 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 			}
 		}
 		relative := strings.TrimSuffix(entry, "/")
+		if !retainIgnored && insideIgnoredInstall(repo.Path, filepath.Join(repo.Path, relative)) {
+			continue
+		}
 		if retainIgnored && directory && archiveCacheDir(filepath.Base(relative)) {
 			disposable = append(disposable, relative)
 			continue
@@ -152,7 +140,7 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 			}
 			continue
 		}
-		if directory && (appManaged[relative] || managed[relative]) || disposableName(entry) {
+		if disposableName(entry) {
 			disposable = append(disposable, relative)
 			continue
 		}
@@ -162,10 +150,10 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 		}
 		return nil, fmt.Errorf("%s contains unrecognized ignored data: %q; move or remove it before deletion", repo.Name, entry)
 	}
-	// safety: only archive cleanup of ignored node_modules can discard a nested repository.
+	// safety: ignored node_modules is disposable even when it contains a repository.
 	for _, relative := range disposable {
 		full := filepath.Join(repo.Path, relative)
-		discardInstall := retainIgnored && filepath.Base(full) == "node_modules" && installDirectory(full)
+		discardInstall := filepath.Base(full) == "node_modules"
 		if repositoryBetween(repo.Path, full) || !discardInstall && holdsNestedRepo(full) {
 			if !retainIgnored {
 				return nil, fmt.Errorf("%s contains a repository inside ignored data: %q; move or remove it before deletion", repo.Name, relative)
@@ -245,7 +233,7 @@ func archiveCacheDir(name string) bool {
 }
 
 func plainGeneratedDirectory(repoPath, relative string, tracked map[string]bool) bool {
-	if !plainInstallDirectory(repoPath, relative, tracked) || !gitIgnores(repoPath, filepath.Join(repoPath, relative)) {
+	if !untrackedDirectory(repoPath, relative, tracked) || !gitIgnores(repoPath, filepath.Join(repoPath, relative)) {
 		return false
 	}
 	return filepath.WalkDir(filepath.Join(repoPath, relative), func(_ string, entry fs.DirEntry, err error) error {

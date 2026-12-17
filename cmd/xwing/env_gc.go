@@ -59,7 +59,7 @@ every attached branch's commits to be on a remote-tracking branch, no
 external hold, and no activity-log event or file change inside the window; an
 activity log or file it cannot read keeps the archive. Git
 branches, source repositories, app logs and candidate runtime data remain.
-Deletion accepts recognized ignored worktree paths and managed dependencies,
+Deletion accepts recognized ignored worktree paths and Git-ignored node_modules,
 regular files directly under .state/, and extra directories at the root or under
 .state/ that are empty or named .claude-scratch, .golangci-cache, .lintcache, .tmp
 or .lint-cache. See xwing docs environments for the
