@@ -224,7 +224,9 @@ deletion unlinks `.evidence` and removes the environment root (including
 `.scratch`) and its evidence directory. Treeless snapshots preserve uncommitted
 diffs, untracked files, retained ignored data, and pinned detached HEAD refs.
 Archive cleanup includes `.vite`, `.turbo`, `.expo`, `.astro`, and `.parcel-cache`.
-Retained ignored data blocks automatic deletion. `xwing env restore` recreates
+Outside ignored `node_modules`, archives preserve repositories inside build
+caches and declared generated directories. Retained ignored data blocks
+automatic deletion. `xwing env restore` recreates
 the worktrees and reapplies the snapshots. If removing the worktree fails partway,
 the archive keeps the snapshot and says so; remove what is left of the worktree
 and run `git worktree prune` in the source checkout before restoring.

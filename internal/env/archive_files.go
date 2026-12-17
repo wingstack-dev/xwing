@@ -210,6 +210,9 @@ func pruneArchiveCaches(repo RepositoryState) error {
 			return nil
 		}
 		if archiveCacheDir(name) && !holdsTrackedFile(filepath.ToSlash(relative), tracked) && gitIgnores(repo.Path, full) {
+			if name != "node_modules" && holdsNestedRepo(full) {
+				return filepath.SkipDir
+			}
 			if err := deleteContained(repo.Path, full, false); err != nil {
 				return err
 			}

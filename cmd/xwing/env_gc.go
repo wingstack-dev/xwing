@@ -43,8 +43,10 @@ attached repository's HEAD. An agent running xwing inside the environment
 counts as activity; one that only inspects it from elsewhere does not. Archiving
 stops and removes owned candidate tools, then dehydrates the environment in
 place under ~/.xwing/envs/<number>. Snapshots drop ignored node_modules at any
-depth and known ignored build caches. Tracked files, non-ignored untracked
-files, other ignored data, and extra environment entries are preserved.
+depth and known ignored build caches. Outside ignored node_modules, archives
+keep repositories inside caches and declared generated directories. They also
+keep tracked files, non-ignored untracked files, other ignored data, and extra
+environment entries.
 Restore rehydrates those worktrees in place (or moves a legacy
 archive back from ~/.xwing/archives/<id>). Active commands, running managed
 apps, external holds (xwing env hold / pin), and undeclared worktrees/ children

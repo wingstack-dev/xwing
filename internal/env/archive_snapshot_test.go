@@ -252,6 +252,37 @@ func testTreelessSnapshotKeepsTrackedAndUnignoredInstallFiles(t *testing.T) {
 	}
 }
 
+func TestTreelessSnapshotRestoresRepositoriesInsideIgnoredCaches(t *testing.T) {
+	for _, cache := range []string{"dist", ".vite", "gen"} {
+		t.Run(cache, func(t *testing.T) {
+			s := ignoredDataFixture(t, "nested-cache", cache+"/\n", map[string]string{
+				".xwing-env.yaml": "project: demo\ngenerated: [gen]\n",
+			}, nil)
+			file := filepath.Join(cache, "tool", ".hg", "store", "data")
+			writeTree(t, filepath.Join(s.Repositories[0].Path, file), "history\n")
+
+			archived, err := ArchiveSession(s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !archived.Repositories[0].ArchiveSnapshot {
+				t.Fatal("expected snapshot")
+			}
+			if l := AssessLifecycle(archived, time.Now().Add(AutoDeleteAfter+time.Hour)); l.Eligible() || l.Blocked != BlockedDirty {
+				t.Fatalf("nested repository must block automatic deletion: %+v", l)
+			}
+			restored, err := RestoreSession(s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(restored.Repositories[0].Path, file))
+			if err != nil || string(data) != "history\n" {
+				t.Fatalf("restored repository data = %q, %v", data, err)
+			}
+		})
+	}
+}
+
 func TestTreelessSnapshotReviewSafetyRegressions(t *testing.T) {
 	t.Run("same-basename repositories keep separate snapshots", func(t *testing.T) {
 		t.Setenv("XWING_HOME", filepath.Join(t.TempDir(), "xwing"))
