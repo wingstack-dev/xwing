@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/wingstack-dev/xwing/internal/env"
 )
 
 func TestEnvReclaimRemovesNestedIgnoredDependencyFiles(t *testing.T) {
@@ -14,17 +16,51 @@ func TestEnvReclaimRemovesNestedIgnoredDependencyFiles(t *testing.T) {
 	nested := "apps/suite/packages/web/node_modules"
 	mixed := "apps/suite/packages/api/node_modules"
 	tracked := filepath.Join(mixed, "kept.js")
-	writePublishFile(t, filepath.Join(repo, ".gitignore"), "node_modules/\n", 0o644)
+	writePublishFile(t, filepath.Join(repo, ".gitignore"), "node_modules/\ndist/\n", 0o644)
 	writePublishFile(t, filepath.Join(repo, "apps/suite/packages/web/package.json"), "{}\n", 0o644)
 	writePublishFile(t, filepath.Join(repo, tracked), "tracked\n", 0o644)
 	gitForEnvCLI(t, repo, "add", "-f", ".gitignore", "apps/suite/packages/web/package.json", tracked)
 	gitForEnvCLI(t, repo, "commit", "-m", "track workspace fixture")
 	gitForEnvCLI(t, repo, "push")
 	s := activeCLIEnvironment(t, repo, "reclaim-ignored-dependencies")
-	archiveCLI(t, bin, repo, "env", "hold", "register", "--session", "id:"+s.ID, "--owner", "fixture", "--key", "dependency-reclaim", "--label", "Keep environment")
 	root := s.Repositories[0].Path
 	for _, modules := range []string{nested, mixed} {
 		writePublishFile(t, filepath.Join(root, modules, "generated.js"), "ignored\n", 0o644)
+	}
+	dist := filepath.Join(root, "dist", "output.js")
+	scratch := filepath.Join(env.SessionExchangePath(s.ID), "scratch", "keep")
+	writePublishFile(t, dist, "output\n", 0o644)
+	writePublishFile(t, scratch, "scratch\n", 0o644)
+	for _, protection := range []struct {
+		name              string
+		register, release []string
+	}{
+		{"hold", []string{"hold", "register", "--owner", "fixture", "--key", "reclaim", "--label", "Keep environment"},
+			[]string{"hold", "release", "--owner", "fixture", "--key", "reclaim"}},
+		{"pin", []string{"pin"}, []string{"unpin"}},
+	} {
+		t.Run(protection.name, func(t *testing.T) {
+			archiveCLI(t, bin, repo, append(append([]string{"env"}, protection.register...), "--session", "id:"+s.ID)...)
+			t.Cleanup(func() {
+				archiveCLI(t, bin, repo, append(append([]string{"env"}, protection.release...), "--session", "id:"+s.ID)...)
+			})
+			args := []string{"env", "reclaim", "--idle", "0", "--dependencies", "-o", "plain"}
+			out, _ := archiveCLI(t, bin, repo, args...)
+			for _, path := range []string{filepath.Join(root, nested), filepath.Dir(dist), filepath.Dir(scratch)} {
+				if strings.Contains(out, path) {
+					t.Errorf("reported protected storage %s: %s", path, out)
+				}
+			}
+			archiveCLI(t, bin, repo, append(args, "--apply")...)
+			for _, path := range []string{filepath.Join(root, nested, "generated.js"), dist, scratch} {
+				if _, err := os.Stat(path); err != nil {
+					t.Errorf("protected storage %s was removed: %v", path, err)
+				}
+			}
+		})
+		if t.Failed() {
+			return
+		}
 	}
 
 	out, _ := archiveCLI(t, bin, repo, "env", "reclaim", "--idle", "0", "--dependencies", "-o", "plain")

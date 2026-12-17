@@ -267,12 +267,11 @@ func TestIgnoredInstallsCanContainRepositories(t *testing.T) {
 			_, worktree := appInstallRepo(t, appInstallManifest, true)
 			modules := filepath.Join(worktree.Path, "node_modules")
 			make(t, worktree.Path, filepath.Join(modules, "tool"))
-			item := reclaimItemAt(t, modules)
-			if err := Reclaim(item); err != nil {
-				t.Fatalf("reclaim refused an ignored install: %v", err)
-			}
 			if err := archiveDisposableFiles(worktree); err != nil {
 				t.Fatalf("deletion refused an ignored install: %v", err)
+			}
+			if err := Reclaim(reclaimItemAt(t, modules)); err != nil {
+				t.Fatalf("reclaim refused an ignored install: %v", err)
 			}
 		})
 	}

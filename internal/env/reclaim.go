@@ -85,8 +85,9 @@ type Reclaimable struct {
 	IdleDays  int    `json:"idle_days"`
 	// Modified is the newest modification time anywhere in the item, so a
 	// caller can keep storage a build touched recently.
-	Modified string `json:"modified,omitempty"`
-	stats    treeStats
+	Modified      string `json:"modified,omitempty"`
+	stats         treeStats
+	dependencyDir bool
 	// repo is the worktree a dependencies, build output or junk item belongs
 	// to, which removal rechecks it against.
 	repo RepositoryState
@@ -127,7 +128,7 @@ func ReclaimableItems(opts ReclaimOptions) (ReclaimReport, error) {
 	scan.unreadable = append(scan.unreadable, indexProblems...)
 	for _, s := range sessions {
 		idle := opts.Now.Sub(LastActivity(s))
-		if idle < opts.Idle {
+		if idle < opts.Idle || scan.held(s.ID) {
 			continue
 		}
 		days := int(idle.Hours() / 24)
@@ -151,6 +152,17 @@ func ReclaimableItems(opts ReclaimOptions) (ReclaimReport, error) {
 		return report.Items[i].Path < report.Items[j].Path
 	})
 	return report, nil
+}
+
+func (s *storageScan) held(id string) bool {
+	holds, err := ReadHolds(id)
+	if err != nil {
+		if path, pathErr := holdsPath(id); pathErr == nil {
+			s.unreadable = append(s.unreadable, unreadableEntry(path, err))
+		}
+		return true
+	}
+	return len(holds) != 0
 }
 
 // Only the handoff-owned names hold durable data; other exchange entries are scratch.
@@ -202,7 +214,7 @@ func repoReclaimables(s Session, repo RepositoryState, idleDays int, withDeps bo
 	var items []Reclaimable
 	names := maps.Clone(outputDirs)
 	maps.Copy(names, scratchDirs)
-	for _, path := range removableOutputDirs(repo, ignoredDirs(root, names, nil, scan)) {
+	for _, path := range removableOutputDirs(repo, ignoredDirs(root, names, scan)) {
 		if stats, ok := scan.stats(path); ok && !stats.newest.After(before) {
 			items = append(items, Reclaimable{
 				SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
@@ -253,7 +265,7 @@ func repoReclaimables(s Session, repo RepositoryState, idleDays int, withDeps bo
 			}
 			return nil
 		}
-		if gitIgnores(root, full) {
+		if full == install || gitIgnores(root, full) {
 			var stats treeStats
 			var ok bool
 			if entry.IsDir() {
@@ -269,7 +281,7 @@ func repoReclaimables(s Session, repo RepositoryState, idleDays int, withDeps bo
 				items = append(items, Reclaimable{
 					SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
 					Kind: ReclaimDependencies, Path: full, Bytes: stats.bytes + scan.links.claim(stats.linked), IdleDays: idleDays,
-					Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats, repo: repo,
+					Modified: stats.newest.UTC().Format(time.RFC3339), stats: stats, repo: repo, dependencyDir: entry.IsDir(),
 				})
 			}
 			if entry.IsDir() {
@@ -307,7 +319,7 @@ func insideIgnoredInstall(root, full string) bool {
 
 // ignoredDirs skips matched trees so nested output is never counted twice. A
 // directory it cannot list is recorded on scan when one is given.
-func ignoredDirs(root string, names, skip map[string]bool, scan *storageScan) []string {
+func ignoredDirs(root string, names map[string]bool, scan *storageScan) []string {
 	var found []string
 	var walk func(dir string, depth int)
 	walk = func(dir string, depth int) {
@@ -325,7 +337,7 @@ func ignoredDirs(root string, names, skip map[string]bool, scan *storageScan) []
 			path := filepath.Join(dir, entry.Name())
 			// safety: another repository's files are its own work, whatever the
 			// outer repository ignores.
-			if skip[path] || repositoryAt(path) {
+			if repositoryAt(path) {
 				continue
 			}
 			if names[entry.Name()] && gitIgnores(root, path) {
@@ -422,7 +434,7 @@ func orphanCandidates(live map[string]bool, before time.Time, scan *storageScan)
 	}
 	var items []Reclaimable
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || live[entry.Name()] {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || live[entry.Name()] || scan.held(entry.Name()) {
 			continue
 		}
 		path := filepath.Join(root, entry.Name())
@@ -717,6 +729,22 @@ func Reclaim(item Reclaimable) error {
 		if !commandScratchComplete(item.Path) {
 			return fmt.Errorf("scratch cleanup is unverified: %s", item.Path)
 		}
+		item.SessionID = filepath.Base(filepath.Dir(item.Path))
+	}
+	if item.SessionID != "" && item.Kind != ReclaimJunk {
+		if _, err := holdsPath(item.SessionID); err != nil {
+			return err
+		}
+		release, err := acquireSessionLock(item.SessionID)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if err := GuardHolds(item.SessionID); err != nil {
+			return err
+		}
+	}
+	if item.Kind == ReclaimCommandScratch {
 		if err := requireReadable(item.Path); err != nil {
 			return err
 		}
@@ -769,7 +797,7 @@ func Reclaim(item Reclaimable) error {
 	if err != nil {
 		return fmt.Errorf("inspect %s: %w", item.Path, err)
 	}
-	if item.Kind != ReclaimScratch && item.Kind != ReclaimDependencies && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+	if (item.dependencyDir || item.Kind != ReclaimScratch && item.Kind != ReclaimDependencies) && !info.IsDir() {
 		return fmt.Errorf("%s is no longer a plain directory", item.Path)
 	}
 	if info.IsDir() {

@@ -67,12 +67,12 @@ work; each takes 1-128 letters, digits and . _ : @ / + = -, starting with a
 letter or digit. --label is a required line of at most 200 characters and
 --detail adds up to 2000 more. Neither should carry secrets.
 
-While any hold remains, automatic archiving and deletion skip the environment,
+While any hold remains, reclaim, automatic archiving, and deletion skip the environment,
 and env archive, close, delete and remove refuse it before changing anything,
 even with --force or --discard-work. Holds never expire; release a stale one
 with env hold release. A registration that arrives while the environment is
-being archived or deleted waits for that to finish, then holds the archive or
-fails because the environment is gone.
+being reclaimed, archived, or deleted waits for that to finish. Registration
+fails if the environment is gone.
 
 register and release use the enclosing environment without --session and
 accept active and archived environments. Registering again updates the label
@@ -243,14 +243,14 @@ func printHoldResult(r holdRecord, out string) error {
 	return nil
 }
 
-const envPinHelp = `Pin an environment so automatic archiving, disk-pressure reaping, and deletion skip it.
+const envPinHelp = `Pin an environment so reclaim, automatic archiving, and deletion skip it.
 
 Usage:
   xwing env pin [--session <environment>] [--reason <text>] [-o pretty|json|plain]
   xwing env unpin [--session <environment>] [-o pretty|json|plain]
 
-Pinning registers a user hold (owner "user", key "pin") that blocks automatic
-archiving, disk-pressure dehydration, gc deletion, and explicit archive/close/delete
+Pinning registers a user hold (owner "user", key "pin") that blocks reclaim,
+automatic archiving, disk-pressure dehydration, gc deletion, and explicit archive/close/delete
 until unpinned with xwing env unpin. Without --session, uses the enclosing environment.
 `
 

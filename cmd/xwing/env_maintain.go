@@ -61,14 +61,14 @@ One pass, safe to repeat:
               modified/untracked files, .exchange, .scratch, and .evidence)
               until storage holds 80% of the limit or no eligible environments
               remain.
-              Every environment qualifies, however recently used; only storage
-              and environments untouched for maintenance.storage_protect_hours
-              (default 24) are touched.
-              Completed command scratch is removed even below the limit; active
-              and uncertain owners are preserved. Storage that cannot be read
-              is listed as unreadable and the total shown as "at least"; below
-              the limit that way, the limit state is unknown and only command
-              scratch is reclaimed.
+              Unheld environments qualify regardless of recent activity. The pass
+              keeps storage modified within maintenance.storage_protect_hours
+              (default 24).
+              Completed command scratch in unheld environments is removed even
+              below the limit. Active and uncertain owners are preserved.
+              Storage that cannot be read is listed as unreadable and the total
+              shown as "at least". Below the limit with an incomplete total,
+              only eligible command scratch is reclaimed.
               Dependency installs require env reclaim --dependencies.
   junk        remove .lintcache, .lint-cache, .golangci-cache, .tmp and
               .claude-scratch from environment worktrees when Git ignores them,

@@ -182,7 +182,7 @@ func commandScratchItems(scan *storageScan) []Reclaimable {
 	}
 	var items []Reclaimable
 	for _, session := range sessions {
-		if !session.IsDir() || session.Name() == "envs" {
+		if !session.IsDir() || session.Name() == "envs" || scan.held(session.Name()) {
 			continue
 		}
 		sessionPath := filepath.Join(root, session.Name())

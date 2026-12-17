@@ -118,7 +118,8 @@ Durations accept w and d alongside Go's units, combined where it helps: 7d, 4h,
 
 Git-ignored installs qualify without a lockfile or install command. Removal
 checks Git again and keeps tracked paths and installs inside another repository.
-External holds do not prevent reclaim.
+External holds and user pins exclude an environment's storage from the report.
+--apply checks holds again under the environment lock before removing each item.
 
 Sizes count the blocks deletion frees, not file lengths. Files with further hard
 links count only when every link is reclaimed, and a pnpm virtual store on the

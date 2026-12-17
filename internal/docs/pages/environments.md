@@ -315,8 +315,9 @@ environment, its worktrees, branches, and authored files intact. Direct children
 of `.exchange` outside the handoff-owned `envelopes`, `receipts`, and `artifacts`
 directories are reported as `scratch` across active and archived environments.
 `--apply` removes them. Handoff data stays intact. Completed owned command scopes
-are reported as `command-scratch` regardless of age or environment activity;
-ownership is checked again before removal.
+are reported as `command-scratch` regardless of age or environment activity.
+Reclaim skips held and pinned environments. Before removing each item, it
+checks holds again under the same environment lock used for archiving.
 
 A directory is build output when its name is one Xwing recognizes as generated
 and the repository also ignores it, so a tracked directory sharing that name is
@@ -387,10 +388,10 @@ hold them.
 
 `maintain` also measures `envs`, `candidates`, and `scratch` under the Xwing
 home, counting blocks the way reclaim does and each inode once. When storage exceeds `maintenance.storage_max_gb`
-(default 100), it runs reclaim. Active and archived environments qualify, however
-recently used; only storage modified within `maintenance.storage_protect_hours` (default
-24) is kept. It removes build output, exchange scratch, and
-orphaned candidates largest first until storage
+(default 100), it runs reclaim. Unheld active and archived environments
+qualify regardless of recent activity. The pass keeps storage modified within
+`maintenance.storage_protect_hours` (default 24). It removes build output,
+exchange scratch, and orphaned candidates largest first until storage
 holds 80% of the limit or no eligible items remain; if storage is still above
 80%, it archives the oldest idle, unheld, untouched environments in place
 (dehydrating snapshottable worktrees) until below target or none remain.
@@ -553,9 +554,8 @@ holds the archive or fails because the environment is gone. `gc`, `env delete
 --dry-run`, `env show` and `env doctor` name each hold with the command that
 releases it. Release a hold whose application is gone with `xwing env hold
 release`; `--session id:<immutable-id>` also releases a hold left on an
-environment that no longer exists. `env reclaim` and `env maintain` can still
-recover build output from held environments. `env reclaim --dependencies`
-can also remove their Git-ignored installs.
+environment that no longer exists. Reclaim and storage-budget maintenance
+skip held environments, including user pins.
 
 ### Integration bundles
 
@@ -628,10 +628,10 @@ Inside a worktree, deletion accepts these paths only when Git ignores them:
   directory's contents, while siblings under an ignored parent stay protected.
   No install command is required. See [project configuration](project-config.md).
 
-None of these paths may hold a repository (a `.git` directory or file, a bare
-Git repository, or Mercurial, Jujutsu, Subversion, Bazaar, Darcs, Pijul or
-Fossil metadata): one that does blocks deletion as unrecognized data, whichever
-rule would otherwise discard it.
+Outside Git-ignored `node_modules`, a repository inside any of these paths
+blocks deletion. This includes a `.git` directory or file, a bare Git
+repository, and Mercurial, Jujutsu, Subversion, Bazaar, Darcs, Pijul or Fossil
+metadata.
 
 For example, an installer that creates an empty completion marker can declare:
 

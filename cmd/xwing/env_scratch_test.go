@@ -193,6 +193,19 @@ func TestEnvExecScratchReclaimsOnlyCompletedOwnersBelowBudget(t *testing.T) {
 	if err := processowner.Stop(ctx, options, ref); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := env.RegisterHold("id:"+session.ID, "fixture", "scratch", "Keep command scratch", ""); err != nil {
+		t.Fatal(err)
+	}
+	held, err := env.ReclaimableItems(env.ReclaimOptions{Now: time.Now()})
+	if err != nil || len(held.Items) != 0 {
+		t.Fatalf("held command scratch report: %+v, %v", held, err)
+	}
+	if err := env.Reclaim(item); err == nil || !strings.Contains(err.Error(), "held by fixture scratch") {
+		t.Fatalf("reclaim of held command scratch = %v", err)
+	}
+	if _, _, err := env.ReleaseHold("id:"+session.ID, "fixture", "scratch"); err != nil {
+		t.Fatal(err)
+	}
 	preview, err := env.TrimStorage(time.Now(), budget, budget, 24*time.Hour, true)
 	if err != nil || preview.Removed != 1 || preview.Before <= preview.After {
 		t.Fatalf("completed preview: %+v: %v", preview, err)

@@ -323,9 +323,6 @@ func TestReclaimReportsDependenciesOnlyWhenAsked(t *testing.T) {
 	if !found {
 		t.Fatalf("dependencies not reported with --dependencies; items = %+v", withDeps.Items)
 	}
-	if err := os.Remove(filepath.Join(result.Path, "web", "package-lock.json")); err != nil {
-		t.Fatal(err)
-	}
 	for _, kind := range []string{"file", "symlink"} {
 		if err := os.RemoveAll(modules); err != nil {
 			t.Fatal(err)
@@ -374,6 +371,85 @@ func TestReclaimSkipsRecentEnvironmentsAndRefusesOutsidePaths(t *testing.T) {
 	}
 	if _, statErr := os.Stat(outside); statErr != nil {
 		t.Fatalf("refused path was removed: %v", statErr)
+	}
+}
+
+func TestReclaimKeepsStorageHeldAfterTheReport(t *testing.T) {
+	_, session, repo := reclaimRepo(t)
+	paths := []string{
+		filepath.Join(repo.Path, "web", "dist", "output.js"),
+		filepath.Join(repo.Path, "web", "node_modules", "package.js"),
+		filepath.Join(SessionExchangePath(session.ID), "scratch", "data"),
+	}
+	for _, path := range paths {
+		writeTree(t, path, "keep\n")
+	}
+	var items []Reclaimable
+	for _, path := range paths {
+		items = append(items, reclaimItemAt(t, filepath.Dir(path)))
+	}
+	if _, _, err := RegisterHold("id:"+session.ID, "fixture", "reclaim", "Keep environment", ""); err != nil {
+		t.Fatal(err)
+	}
+	for i, item := range items {
+		if err := Reclaim(item); err == nil || !strings.Contains(err.Error(), "held by fixture reclaim") {
+			t.Errorf("reclaim %s after hold registration = %v", item.Path, err)
+		}
+		if _, err := os.Stat(paths[i]); err != nil {
+			t.Errorf("protected storage %s was removed: %v", paths[i], err)
+		}
+	}
+}
+
+func TestReclaimIgnoredInstallKeepsOutsideSymlinkTarget(t *testing.T) {
+	_, _, repo := reclaimRepo(t)
+	outside := filepath.Join(t.TempDir(), "outside")
+	writeTree(t, filepath.Join(outside, "keep"), "outside\n")
+	modules := filepath.Join(repo.Path, "web", "node_modules")
+	writeTree(t, filepath.Join(modules, "installed.js"), "ignored\n")
+	if err := os.Symlink(outside, filepath.Join(modules, "linked-package")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Reclaim(reclaimItemAt(t, modules)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(modules); !os.IsNotExist(err) {
+		t.Fatalf("install remains: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(outside, "keep")); err != nil || string(got) != "outside\n" {
+		t.Fatalf("outside target = %q, %v", got, err)
+	}
+}
+
+func TestReclaimRefusesInstallReplacedBySymlink(t *testing.T) {
+	_, _, repo := reclaimRepo(t)
+	outside := filepath.Join(t.TempDir(), "outside")
+	writeTree(t, filepath.Join(outside, "keep"), "outside\n")
+	replacement := filepath.Join(repo.Path, "web", "replacement")
+	if err := os.Symlink(outside, replacement); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join("web", "node_modules", "mixed")
+	tracked := filepath.Join(parent, "tracked.js")
+	writeTree(t, filepath.Join(repo.Path, tracked), "tracked\n")
+	mustGit(t, repo.Path, "add", "-f", tracked)
+	modules := filepath.Join(repo.Path, parent, "node_modules")
+	writeTree(t, filepath.Join(modules, "installed.js"), "ignored\n")
+	item := reclaimItemAt(t, modules)
+	if err := os.Rename(modules, modules+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, modules); err != nil {
+		t.Fatal(err)
+	}
+	if err := Reclaim(item); err == nil || !strings.Contains(err.Error(), "no longer a plain directory") {
+		t.Fatalf("reclaim replaced install = %v", err)
+	}
+	if target, err := os.Readlink(modules); err != nil || target != outside {
+		t.Fatalf("replacement symlink target = %q, %v", target, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(outside, "keep")); err != nil || string(got) != "outside\n" {
+		t.Fatalf("outside target = %q, %v", got, err)
 	}
 }
 

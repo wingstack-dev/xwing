@@ -609,7 +609,8 @@ Inside an environment, `add`, `status`, `refresh`, `enter`, `exec`, and `policy`
 - **reclaim** reports ignored build output, foreign `.exchange` scratch entries,
   orphaned candidates, and with `--dependencies` Git-ignored `node_modules`
   directories at any depth across active and archived environments. It keeps
-  tracked files inside those directories. Sizes count
+  tracked files inside those directories. Held and pinned environments are skipped.
+  `--apply` checks holds again before removal. Sizes count
   the blocks deletion frees, treating hard links and a pnpm store on the same
   device as shared. `--apply`
   removes them. Handoff `envelopes`, `receipts`, and `artifacts` stay intact.
@@ -620,8 +621,9 @@ Inside an environment, `add`, `status`, `refresh`, `enter`, `exec`, and `policy`
   reclaims build output, exchange scratch, and orphaned candidates largest first
   when `envs`, `candidates`, and `scratch` exceed `maintenance.storage_max_gb`
   (default 100), stopping at 80% of the limit or when no eligible items remain.
-  Active and archived environments qualify, however recently used; only storage modified
-  within `maintenance.storage_protect_hours` (default 24) is kept.
+  Unheld active and archived environments qualify regardless of recent
+  activity. Storage modified within `maintenance.storage_protect_hours`
+  (default 24) is kept.
   Dependency installs require
   `reclaim --dependencies`. `--dry-run` reports planned sizes and counts. It
   removes `.lintcache`, `.lint-cache`, `.golangci-cache`, `.tmp` and `.claude-scratch` from

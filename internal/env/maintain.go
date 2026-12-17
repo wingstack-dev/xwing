@@ -31,7 +31,7 @@ func JunkItems(now time.Time, quiet time.Duration) ([]Reclaimable, error) {
 			if info, err := os.Stat(repo.Path); err != nil || !info.IsDir() {
 				continue
 			}
-			for _, path := range removableOutputDirs(repo, ignoredDirs(repo.Path, scratchDirs, nil, nil)) {
+			for _, path := range removableOutputDirs(repo, ignoredDirs(repo.Path, scratchDirs, nil)) {
 				if stats, ok := directoryStats(path); ok && !stats.newest.After(before) {
 					items = append(items, Reclaimable{
 						SessionID: s.ID, Number: s.Number, Name: s.Name, Repo: repo.Name,
