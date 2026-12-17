@@ -198,7 +198,7 @@ func classifyIgnoredFiles(repo RepositoryState, retainIgnored bool) ([]string, e
 func pruneArchiveCaches(repo RepositoryState) error {
 	tracked, err := trackedFiles(repo)
 	if err != nil {
-		return nil // A checkout with hidden index paths must stay intact.
+		return nil
 	}
 	return filepath.WalkDir(repo.Path, func(full string, entry fs.DirEntry, err error) error {
 		if err != nil || full == repo.Path {
