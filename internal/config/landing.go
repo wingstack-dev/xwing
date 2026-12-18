@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -59,7 +60,7 @@ func (c Config) LandingDefaults() (*LandingFallback, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	var extra yaml.Node
-	if err := decoder.Decode(&extra); err != io.EOF {
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("read %s: expected exactly one YAML document", path)
 	}
 	if err := defaults.validate(); err != nil {
