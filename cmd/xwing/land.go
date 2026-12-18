@@ -197,15 +197,15 @@ func cmdLand(args []string) error {
 	if delivery != "fast-forward" && delivery != "pull-request" {
 		return fmt.Errorf("delivery must be fast-forward or pull-request")
 	}
-	if delivery == "pull-request" {
-		return fmt.Errorf("repository delivery is pull-request; open a pull request or explicitly select --delivery fast-forward")
-	}
 	fallback, err := cfg.LandingDefaults()
 	if err != nil {
 		return err
 	}
 	if err := fallback.CheckFastForward(); err != nil {
 		return err
+	}
+	if delivery == "pull-request" {
+		return fmt.Errorf("repository delivery is pull-request; open a pull request or explicitly select --delivery fast-forward")
 	}
 	project, expected, err := resolveLandingProject(repo, profile, fallback)
 	if err != nil {
