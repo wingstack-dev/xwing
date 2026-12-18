@@ -14,6 +14,7 @@ import (
 func TestPublishMixedDelivery(t *testing.T) {
 	t.Setenv("XWING_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XWING_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	t.Setenv("XWING_SOURCE_DIR", t.TempDir())
 	root := t.TempDir()
 	session, _, err := env.CreateSession("publish", "", env.FreshnessOff, env.PublishedDeny)
@@ -119,6 +120,21 @@ esac
 		if remoteWork(repo) != "" {
 			t.Fatal("dry run pushed a branch")
 		}
+	}
+	writeMachineLandingPolicy(t, "disable_fast_forward: true\n")
+	if out, err := run("--body-file", bodyPath); err == nil || !strings.Contains(out, "fast-forward landing is disabled") {
+		t.Fatalf("machine policy did not block the mixed publish: %v %s", err, out)
+	}
+	for _, repo := range repos {
+		if remoteWork(repo) != "" {
+			t.Fatal("blocked mixed publish pushed a branch")
+		}
+	}
+	if out, err := run("--repo", "b-employer", "--body-file", bodyPath, "--dry-run"); err != nil {
+		t.Fatalf("machine policy blocked PR delivery: %v %s", err, out)
+	}
+	if err := os.Remove(filepath.Join(filepath.Dir(os.Getenv("XWING_CONFIG")), "landing.yaml")); err != nil {
+		t.Fatal(err)
 	}
 	employerBefore := landingGitOutput(t, repos[1].Source, "rev-parse", "HEAD")
 	t.Setenv("PUBLISH_FAIL", "1")

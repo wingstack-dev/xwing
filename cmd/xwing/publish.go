@@ -112,6 +112,10 @@ func cmdPublish(args []string) error {
 	if err != nil {
 		return err
 	}
+	cfg.Landing, err = cfg.LandingDefaults()
+	if err != nil {
+		return err
+	}
 	var body []byte
 	if bodyFile != "" {
 		body, err = os.ReadFile(bodyFile)
@@ -194,6 +198,11 @@ func planPublish(repo env.RepositoryState, cfg config.Config, profile, title str
 		return plan, err
 	}
 	plan.delivery = rule.Delivery
+	if plan.delivery == "fast-forward" {
+		if err := cfg.Landing.CheckFastForward(); err != nil {
+			return plan, err
+		}
+	}
 	head, err := gitOutput(repo.Path, "rev-parse", "HEAD")
 	if err != nil {
 		return plan, err

@@ -21,10 +21,11 @@ type Owner struct {
 	Tracker  string `yaml:"tracker,omitempty" json:"tracker,omitempty"`
 }
 
-// LandingFallback supplies verification and push policy when a repo has no landing policy.
+// LandingFallback configures the fallback verifier and the machine's fast-forward restriction.
 type LandingFallback struct {
-	Verify []string `yaml:"verify" json:"verify"`
-	Push   bool     `yaml:"push,omitempty" json:"push,omitempty"`
+	Verify             []string `yaml:"verify,omitempty" json:"verify,omitempty"`
+	Push               bool     `yaml:"push,omitempty" json:"push,omitempty"`
+	DisableFastForward bool     `yaml:"disable_fast_forward,omitempty" json:"disable_fast_forward,omitempty"`
 }
 
 var ticketKey = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]*)-([0-9]+)$`)
@@ -38,17 +39,10 @@ func TicketParts(key string) (string, string, error) {
 	return strings.ToUpper(m[1]), m[2], nil
 }
 
-// ValidateWorkflow rejects ambiguous tracker and owner definitions.
+// ValidateWorkflow rejects invalid landing, tracker, and owner definitions.
 func (c Config) ValidateWorkflow() error {
-	if c.Landing != nil {
-		if len(c.Landing.Verify) == 0 || strings.TrimSpace(c.Landing.Verify[0]) == "" {
-			return fmt.Errorf("landing.verify needs an executable and optional arguments")
-		}
-		for _, arg := range c.Landing.Verify {
-			if strings.ContainsRune(arg, 0) {
-				return fmt.Errorf("landing.verify arguments cannot contain NUL")
-			}
-		}
+	if err := c.Landing.validate(); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for prefix, t := range c.Trackers {

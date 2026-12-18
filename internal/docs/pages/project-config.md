@@ -157,11 +157,19 @@ landing:
 The fallback runs the configured argv from the candidate root and targets
 the repository's default branch. Xwing replaces an argument equal to
 `{base}` with the source commit. The example checks committed changes for
-whitespace errors. Choose a command
-that covers the checks you want for repositories without their own policy.
+whitespace errors. Choose a command that covers the checks you want for
+repositories without their own policy.
 Set `push: true` in the fallback to push after the local fast-forward.
 An invalid committed manifest still blocks landing. `xwing env publish`
 requires a committed landing policy.
+
+For machine defaults managed by dotfiles, put `verify` and optionally `push`
+at the top level of `landing.yaml` beside the global config.
+An inline `landing` block in the global config takes precedence for verification
+and push. Set `disable_fast_forward: true` in `landing.yaml` or in the
+inline `landing` block to prevent fast-forward delivery through `env land`
+and `env publish`, including repositories with a committed landing policy.
+Configured pull-request delivery remains available.
 
 ```sh
 xwing env land --session 103 --repo app --dry-run

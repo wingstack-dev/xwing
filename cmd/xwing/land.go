@@ -26,9 +26,10 @@ Usage:
 Without --session, use the current environment. --repo selects an attached
 repository; otherwise use the current repository or the only attached one.
 Xwing uses the source branch's committed landing policy when present.
-Otherwise, landing.verify in the global config supplies the verification
-command for the repository's default branch. Candidate policy changes cannot
-change the verification used for their own landing.
+Otherwise, the global config or its sibling landing.yaml supplies verification
+for the repository's default branch. Machine configuration can disable
+fast-forward landing. Candidate policy changes cannot change the verification
+used for their own landing.
 
 Both worktrees must be Git-clean, and the candidate must contain the current
 target. Verification runs in the candidate with the selected profile. Commits,
@@ -39,8 +40,8 @@ fix the failure and retry. Xwing never resets, stashes, or force-pushes.
 An explicit --delivery overrides committed landing.delivery and owner delivery.
 A pull-request rule refuses fast-forward delivery unless explicitly overridden.
 
-landing.push enables an ordinary push to origin in either policy. Landing leaves the
-environment active; Xwing archives environments only after
+The policy can enable an ordinary push to origin. Landing leaves the
+environment active. Xwing archives environments only after
 maintenance.archive_after_days (default 14) without activity (see xwing env gc).
 
 --dry-run performs read-only checks without verification, hooks or landing.
@@ -199,7 +200,14 @@ func cmdLand(args []string) error {
 	if delivery == "pull-request" {
 		return fmt.Errorf("repository delivery is pull-request; open a pull request or explicitly select --delivery fast-forward")
 	}
-	project, expected, err := resolveLandingProject(repo, profile, cfg.Landing)
+	fallback, err := cfg.LandingDefaults()
+	if err != nil {
+		return err
+	}
+	if err := fallback.CheckFastForward(); err != nil {
+		return err
+	}
+	project, expected, err := resolveLandingProject(repo, profile, fallback)
 	if err != nil {
 		return err
 	}

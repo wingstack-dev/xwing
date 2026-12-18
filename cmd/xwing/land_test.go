@@ -92,6 +92,13 @@ func writeLandingFallback(t *testing.T, contents string) {
 	}
 }
 
+func writeMachineLandingPolicy(t *testing.T, contents string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(filepath.Dir(os.Getenv("XWING_CONFIG")), "landing.yaml"), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLandRunsConfiguredFallbackInCandidateOnly(t *testing.T) {
 	for _, fixture := range []struct{ name, manifest string }{
 		{name: "no manifest"},
@@ -114,12 +121,35 @@ func TestLandRunsConfiguredFallbackInCandidateOnly(t *testing.T) {
 			if err == nil || !strings.Contains(out, "23") || failed.Merged || landingGitOutput(t, source, "rev-parse", "HEAD") != before {
 				t.Fatalf("failing fallback did not block landing: %v %s", err, out)
 			}
-			writeLandingFallback(t, "landing: {verify: [sh, -c, 'test -f verified-input && test \"$(git diff --name-only \"$1\" HEAD)\" = verified-input', verify, '{base}']}\n")
+			if err := os.Remove(os.Getenv("XWING_CONFIG")); err != nil {
+				t.Fatal(err)
+			}
+			writeMachineLandingPolicy(t, "verify: [sh, -c, 'test -f verified-input && test \"$(git diff --name-only \"$1\" HEAD)\" = verified-input', verify, '{base}']\n")
 			result, out, err := runLandingCLI(t, bin, session)
 			if err != nil || !result.Verified || !result.Merged || result.Pushed || landingGitOutput(t, source, "rev-parse", "HEAD") != landingGitOutput(t, candidate, "rev-parse", "HEAD") {
 				t.Fatalf("fallback landing: %v %s", err, out)
 			}
 		})
+	}
+}
+
+func TestMachinePolicyBlocksFastForwardLandingAndPublish(t *testing.T) {
+	bin, source, session, candidate := landingFixture(t, "'exit 0'")
+	gitForEnvCLI(t, candidate, "commit", "--allow-empty", "-m", "candidate change")
+	before := landingGitOutput(t, source, "rev-parse", "HEAD")
+	writeLandingFallback(t, "landing: {verify: [true]}\n")
+	writeMachineLandingPolicy(t, "disable_fast_forward: true\n")
+	result, out, err := runLandingCLI(t, bin, session, "--delivery", "fast-forward")
+	if err == nil || !strings.Contains(out, "fast-forward landing is disabled") || result.Verified || result.Merged {
+		t.Fatalf("machine policy did not block land: %v %s", err, out)
+	}
+	cmd := exec.Command(bin, "env", "publish", "--session", session.ID, "--dry-run")
+	published, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(published), "fast-forward landing is disabled") {
+		t.Fatalf("machine policy did not block publish: %v %s", err, published)
+	}
+	if landingGitOutput(t, source, "rev-parse", "HEAD") != before {
+		t.Fatal("a blocked command advanced the source branch")
 	}
 }
 
