@@ -45,10 +45,12 @@ func (c Config) LandingDefaults() (*LandingFallback, error) {
 	path := filepath.Join(filepath.Dir(Path()), "landing.yaml")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return c.Landing, nil
+		if _, statErr := os.Lstat(path); os.IsNotExist(statErr) {
+			return c.Landing, nil
+		}
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read machine landing policy %s: %w", path, err)
 	}
 	var defaults LandingFallback
 	decoder := yaml.NewDecoder(bytes.NewReader(data))

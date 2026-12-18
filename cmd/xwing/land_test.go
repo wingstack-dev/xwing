@@ -143,6 +143,9 @@ func TestMachinePolicyBlocksFastForwardLandingAndPublish(t *testing.T) {
 	if err == nil || !strings.Contains(out, "fast-forward landing is disabled") || result.Verified || result.Merged {
 		t.Fatalf("machine policy did not block land: %v %s", err, out)
 	}
+	if _, out, err := runLandingCLI(t, bin, session, "--delivery", "pull-request"); err == nil || !strings.Contains(out, "fast-forward landing is disabled") {
+		t.Fatalf("land suggested an unavailable delivery override: %v %s", err, out)
+	}
 	cmd := exec.Command(bin, "env", "publish", "--session", session.ID, "--dry-run")
 	published, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(published), "fast-forward landing is disabled") {
