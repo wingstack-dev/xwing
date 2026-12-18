@@ -127,8 +127,8 @@ workflow using `tools.<name>.install`; see [Pinned tools](pinned-tools.md).
 
 ## Landing and environment lifecycle
 
-Commit a landing policy and its verification command on the source checkout's
-target branch before using `xwing env land`:
+Declare a repository-specific verification command and landing policy on the
+source checkout's target branch:
 
 ```yaml
 commands:
@@ -145,6 +145,23 @@ requires. Xwing reads both policy and verification argv from the source
 branch's committed manifest. Edits to the candidate's command declarations
 cannot select a different verifier for their own landing. Verification runs
 in the candidate checkout with the selected project profile.
+
+For repositories without a committed landing policy, set a fallback in
+`~/.xwing/config.yaml` or in the file selected by `XWING_CONFIG`:
+
+```yaml
+landing:
+  verify: [git, diff, --check, '{base}', HEAD]
+```
+
+The fallback runs the configured argv from the candidate root and targets
+the repository's default branch. Xwing replaces an argument equal to
+`{base}` with the source commit. The example checks committed changes for
+whitespace errors. Choose a command
+that covers the checks you want for repositories without their own policy.
+Set `push: true` in the fallback to push after the local fast-forward.
+An invalid committed manifest still blocks landing. `xwing env publish`
+requires a committed landing policy.
 
 ```sh
 xwing env land --session 103 --repo app --dry-run

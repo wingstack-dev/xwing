@@ -30,6 +30,7 @@ What does **not** belong here:
 
 ## [Unreleased]
 
+- **env:** `env land` can use an optional global verification command for repositories without a committed landing policy. The fallback targets the repository's default branch and pushes only when configured.
 - **env:** (Breaking) Reclaim and storage-budget maintenance skip held and pinned environments. Reclaim checks holds under the environment lock before removing each item. See [reclaim migration](docs/migrations/ignored-dependency-cleanup.md#reclaim-respects-holds-and-pins).
 - **env:** (Breaking) `env reclaim --dependencies`, `env delete`, and archive expiry treat Git-ignored `node_modules` directories at any depth as disposable without a lockfile or install declaration. Reclaim keeps tracked files and drops the old skipped-install records. See [dependency cleanup migration](docs/migrations/ignored-dependency-cleanup.md#git-ignored-node_modules).
 - **env:** (Breaking) Archives preserve unrecognized ignored data in snapshots and drop `node_modules` and known build caches when Git lists the directory or one of its parents as ignored. Archive cleanup keeps repositories inside caches and declared generated directories outside ignored `node_modules`, and cleans up full-tree archives only after saving them. See [archive cache cleanup](docs/migrations/archive-caches.md#cache-paths-removed-on-archive).

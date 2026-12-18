@@ -192,6 +192,11 @@ func defaultBranch(repoPath string) string {
 	return "main"
 }
 
+// DefaultBranch returns the repository's default branch name.
+func (r RepositoryState) DefaultBranch() string {
+	return defaultBranch(r.Source)
+}
+
 // What removal did with a worktree's branch. Entry.BranchFate carries one of
 // these, and the empty string when the worktree held no branch.
 const (

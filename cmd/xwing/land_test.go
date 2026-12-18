@@ -14,16 +14,23 @@ import (
 
 func landingFixture(t *testing.T, verify string) (string, string, env.Session, string) {
 	t.Helper()
+	return landingFixtureWithManifest(t, "project: landing-fixture\nprofiles: [local]\ncommands:\n  test: {argv: [sh, -c, "+verify+"]}\nlanding: {branch: main, verify: test}\n")
+}
+
+func landingFixtureWithManifest(t *testing.T, manifest string) (string, string, env.Session, string) {
+	t.Helper()
 	t.Setenv("XWING_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XWING_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	t.Setenv("XWING_SOURCE_DIR", t.TempDir())
 	source := initWorkspaceRepo(t, filepath.Join(t.TempDir(), "app"))
-	manifest := "project: landing-fixture\nprofiles: [local]\ncommands:\n  test: {argv: [sh, -c, " + verify + "]}\nlanding: {branch: main, verify: test}\n"
-	if err := os.WriteFile(filepath.Join(source, ".xwing-env.yaml"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
+	if manifest != "" {
+		if err := os.WriteFile(filepath.Join(source, ".xwing-env.yaml"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitForEnvCLI(t, source, "add", ".xwing-env.yaml")
+		gitForEnvCLI(t, source, "commit", "-m", "declare landing")
 	}
-	gitForEnvCLI(t, source, "add", ".xwing-env.yaml")
-	gitForEnvCLI(t, source, "commit", "-m", "declare landing")
 	session, _, err := env.CreateSession("landing", "", env.FreshnessOff, env.PublishedDeny)
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +64,7 @@ func runLandingCLI(t *testing.T, bin string, session env.Session, extra ...strin
 
 func TestLandUsesCommittedSourceVerification(t *testing.T) {
 	bin, source, session, candidate := landingFixture(t, "'exit 23'")
+	writeLandingFallback(t, "landing: {verify: [sh, -c, 'exit 0']}\n")
 	original := landingGitOutput(t, source, "rev-parse", "HEAD")
 	path := filepath.Join(candidate, ".xwing-env.yaml")
 	data, err := os.ReadFile(path)
@@ -74,6 +82,69 @@ func TestLandUsesCommittedSourceVerification(t *testing.T) {
 	}
 	if !strings.Contains(out, "23") {
 		t.Fatalf("source check did not execute: %s", out)
+	}
+}
+
+func writeLandingFallback(t *testing.T, contents string) {
+	t.Helper()
+	if err := os.WriteFile(os.Getenv("XWING_CONFIG"), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLandRunsConfiguredFallbackInCandidateOnly(t *testing.T) {
+	for _, fixture := range []struct{ name, manifest string }{
+		{name: "no manifest"},
+		{name: "no landing policy", manifest: "project: landing-fixture\ncommands: {test: {argv: [false]}}\n"},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			bin, source, session, candidate := landingFixtureWithManifest(t, fixture.manifest)
+			if err := os.WriteFile(filepath.Join(candidate, "verified-input"), []byte("fixture\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			gitForEnvCLI(t, candidate, "add", "verified-input")
+			gitForEnvCLI(t, candidate, "commit", "-m", "candidate change")
+			before := landingGitOutput(t, source, "rev-parse", "HEAD")
+			writeLandingFallback(t, "landing: {verify: [sh, -c, 'test -f verified-input && exit 23']}\n")
+			preview, out, err := runLandingCLI(t, bin, session, "--dry-run")
+			if err != nil || preview.Verified || preview.Merged || preview.Pushed {
+				t.Fatalf("fallback preview: %v %s", err, out)
+			}
+			failed, out, err := runLandingCLI(t, bin, session)
+			if err == nil || !strings.Contains(out, "23") || failed.Merged || landingGitOutput(t, source, "rev-parse", "HEAD") != before {
+				t.Fatalf("failing fallback did not block landing: %v %s", err, out)
+			}
+			writeLandingFallback(t, "landing: {verify: [sh, -c, 'test -f verified-input && test \"$(git diff --name-only \"$1\" HEAD)\" = verified-input', verify, '{base}']}\n")
+			result, out, err := runLandingCLI(t, bin, session)
+			if err != nil || !result.Verified || !result.Merged || result.Pushed || landingGitOutput(t, source, "rev-parse", "HEAD") != landingGitOutput(t, candidate, "rev-parse", "HEAD") {
+				t.Fatalf("fallback landing: %v %s", err, out)
+			}
+		})
+	}
+}
+
+func TestLandDoesNotFallbackOnInvalidSourceManifest(t *testing.T) {
+	bin, _, session, _ := landingFixtureWithManifest(t, "project: landing-fixture\nlanding: {branch: main, verify: missing}\n")
+	writeLandingFallback(t, "landing: {verify: [true]}\n")
+	result, out, err := runLandingCLI(t, bin, session)
+	if err == nil || !strings.Contains(out, `command "missing" is not declared`) || result.Merged {
+		t.Fatalf("invalid source policy fell back: %v %s", err, out)
+	}
+}
+
+func TestLandFallbackPushesToDefaultBranchWhenEnabled(t *testing.T) {
+	bin, source, session, candidate := landingFixtureWithManifest(t, "")
+	dir := t.TempDir()
+	remote := filepath.Join(dir, "remote.git")
+	gitForEnvCLI(t, dir, "init", "--bare", remote)
+	gitForEnvCLI(t, source, "branch", "-m", "master")
+	gitForEnvCLI(t, source, "remote", "add", "origin", remote)
+	gitForEnvCLI(t, source, "push", "origin", "master")
+	gitForEnvCLI(t, candidate, "commit", "--allow-empty", "-m", "candidate change")
+	writeLandingFallback(t, "landing: {verify: [true], push: true}\n")
+	result, out, err := runLandingCLI(t, bin, session)
+	if err != nil || !result.Pushed || result.Branch != "master" || landingGitOutput(t, remote, "rev-parse", "refs/heads/master") != result.CandidateCommit {
+		t.Fatalf("fallback push: %v %s", err, out)
 	}
 }
 

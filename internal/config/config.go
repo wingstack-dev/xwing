@@ -52,6 +52,7 @@ type Config struct {
 	Finder       Finder                `yaml:"finder,omitempty" json:"finder,omitempty"`
 	Trackers     map[string]Tracker    `yaml:"trackers,omitempty" json:"trackers,omitempty"`
 	Owners       map[string]Owner      `yaml:"owners,omitempty" json:"owners,omitempty"`
+	Landing      *LandingFallback      `yaml:"landing,omitempty" json:"landing,omitempty"`
 	Links        Links                 `yaml:"links,omitempty" json:"links,omitempty"`
 	Maintenance  Maintenance           `yaml:"maintenance,omitempty" json:"maintenance,omitempty"`
 }

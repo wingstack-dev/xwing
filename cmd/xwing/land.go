@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,9 +25,10 @@ Usage:
 
 Without --session, use the current environment. --repo selects an attached
 repository; otherwise use the current repository or the only attached one.
-The source branch's committed .xwing-env.yaml must declare landing.branch and
-landing.verify, which names one of its commands. Candidate policy changes
-cannot change the verification used for their own landing.
+Xwing uses the source branch's committed landing policy when present.
+Otherwise, landing.verify in the global config supplies the verification
+command for the repository's default branch. Candidate policy changes cannot
+change the verification used for their own landing.
 
 Both worktrees must be Git-clean, and the candidate must contain the current
 target. Verification runs in the candidate with the selected profile. Commits,
@@ -36,13 +39,15 @@ fix the failure and retry. Xwing never resets, stashes, or force-pushes.
 An explicit --delivery overrides committed landing.delivery and owner delivery.
 A pull-request rule refuses fast-forward delivery unless explicitly overridden.
 
-landing.push enables an ordinary push to origin. Landing leaves the
+landing.push enables an ordinary push to origin in either policy. Landing leaves the
 environment active; Xwing archives environments only after
 maintenance.archive_after_days (default 14) without activity (see xwing env gc).
 
 --dry-run performs read-only checks without verification, hooks or landing.
 JSON verification streams output records followed by a landing result.
 `
+
+var errLandingManifestAbsent = errors.New("source branch has no " + projectenv.ManifestName)
 
 type landingView struct {
 	Kind string `json:"kind"`
@@ -78,6 +83,10 @@ func committedProject(source, profile string) (projectenv.Project, string, error
 	object := revision + ":" + projectenv.ManifestName
 	sizeText, err := policyGit(source, "cat-file", "-s", object)
 	if err != nil {
+		entries, listErr := policyGit(source, "ls-tree", "--name-only", revision, "--", projectenv.ManifestName, projectenv.LegacyManifestName)
+		if listErr == nil && len(entries) == 0 {
+			return projectenv.Project{}, revision, errLandingManifestAbsent
+		}
 		return projectenv.Project{}, "", fmt.Errorf("source branch must commit %s before landing: %w", projectenv.ManifestName, err)
 	}
 	size, err := strconv.ParseInt(strings.TrimSpace(string(sizeText)), 10, 64)
@@ -102,6 +111,34 @@ func landingProject(source, profile string) (projectenv.Project, string, error) 
 	}
 	if project.Manifest.Landing == nil {
 		return project, revision, fmt.Errorf("landing is not configured on the source branch")
+	}
+	return project, revision, nil
+}
+
+func resolveLandingProject(repo env.RepositoryState, profile string, fallback *config.LandingFallback) (projectenv.Project, string, error) {
+	if fallback == nil {
+		return landingProject(repo.Source, profile)
+	}
+	project, revision, err := committedProject(repo.Source, profile)
+	if errors.Is(err, errLandingManifestAbsent) {
+		project, err = projectenv.OpenSnapshot(repo.Source, profile, []byte("{}"))
+	}
+	if err != nil || project.Manifest.Landing != nil {
+		return project, revision, err
+	}
+	argv := slices.Clone(fallback.Verify)
+	for i, arg := range argv {
+		if arg == "{base}" {
+			argv[i] = revision
+		}
+	}
+	project.Manifest.Commands = map[string]projectenv.Command{
+		"global-verify": {Argv: argv},
+	}
+	project.Manifest.Landing = &projectenv.LandingPolicy{
+		Branch: repo.DefaultBranch(),
+		Verify: "global-verify",
+		Push:   fallback.Push,
 	}
 	return project, revision, nil
 }
@@ -162,7 +199,7 @@ func cmdLand(args []string) error {
 	if delivery == "pull-request" {
 		return fmt.Errorf("repository delivery is pull-request; open a pull request or explicitly select --delivery fast-forward")
 	}
-	project, expected, err := landingProject(repo.Source, profile)
+	project, expected, err := resolveLandingProject(repo, profile, cfg.Landing)
 	if err != nil {
 		return err
 	}
